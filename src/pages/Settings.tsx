@@ -1,13 +1,13 @@
 import { useState } from 'react'
-import { supabase, type Tables } from '../lib/supabase'
+import { supabase, type Enums, type Tables } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { resetAiCache } from '../lib/ai'
 import { humanError } from '../lib/errors'
 import { must, useData } from '../lib/useData'
-import { Button, Card, ErrorBox, Field, Loading, Modal, PageHeader } from '../components/ui'
+import { Badge, Button, Card, ErrorBox, Field, Loading, Modal, PageHeader } from '../components/ui'
 
 type Room = Tables<'rooms'>
-type Tab = 'chambres' | 'espaces' | 'catalogue' | 'etablissement' | 'canaux' | 'automatisations'
+type Tab = 'chambres' | 'espaces' | 'catalogue' | 'etablissement' | 'canaux' | 'automatisations' | 'utilisateurs'
 
 export default function Settings() {
   const { can } = useAuth()
@@ -17,7 +17,7 @@ export default function Settings() {
     <>
       <PageHeader title="Paramètres" subtitle="Configuration de l'établissement" />
       <div className="mb-5 flex w-fit flex-wrap rounded-md border border-beige-400 bg-white p-0.5">
-        {([['chambres', 'Suites'], ['espaces', 'Espaces'], ['catalogue', 'Catalogue et tarifs'], ['etablissement', 'Établissement et facturation'], ['canaux', 'Canaux et commissions'], ['automatisations', 'Automatisations et IA']] as [Tab, string][]).filter(([k]) => admin || k === 'catalogue').map(([k, l]) => (
+        {([['chambres', 'Suites'], ['espaces', 'Espaces'], ['catalogue', 'Catalogue et tarifs'], ['etablissement', 'Établissement et facturation'], ['canaux', 'Canaux et commissions'], ['automatisations', 'Automatisations et IA'], ['utilisateurs', 'Utilisateurs']] as [Tab, string][]).filter(([k]) => admin || k === 'catalogue').map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={`rounded px-3 py-1.5 text-sm ${tab === k ? 'bg-nuit text-ivoire' : 'hover:bg-casse'}`}>{l}</button>
         ))}
       </div>
@@ -25,6 +25,7 @@ export default function Settings() {
       {tab === 'espaces' && <SpacesSettings />}
       {tab === 'catalogue' && <CatalogSettings />}
       {tab === 'automatisations' && <AutomationSettings />}
+      {tab === 'utilisateurs' && <UsersSettings />}
       {tab === 'etablissement' && <EstablishmentSettings />}
       {tab === 'canaux' && <ChannelSettings />}
     </>
@@ -532,5 +533,142 @@ function AutomationSettings() {
         </div>
       </Card>
     </div>
+  )
+}
+
+/* ------------------------------ Utilisateurs ------------------------------ */
+const ROLE_INFO: [string, string, string][] = [
+  ['admin', 'Administrateur', 'Tout, y compris les paramètres et les comptes'],
+  ['direction', 'Direction', 'Pilotage, finances, revenue management, RGPD'],
+  ['reception', 'Réception', 'Réservations, clients, planning, groupes'],
+  ['commercial', 'Commercial', 'CRM, mariages, séminaires, devis'],
+  ['housekeeping', 'Ménage', 'Tableau des suites à préparer'],
+  ['technique', 'Technique', 'Maintenance'],
+  ['finance', 'Finance', 'Factures, encaissements, compte d\'exploitation'],
+]
+type AuthInfo = { id: string; email: string; invited_at: string | null; confirmed_at: string | null; last_sign_in_at: string | null; banned_until: string | null }
+
+async function adminUsers<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke('admin-users', { body })
+  if (error) {
+    let msg = 'Le service de gestion des comptes ne répond pas.'
+    try { const ctx = (error as { context?: Response }).context; if (ctx) { const j = await ctx.json(); if (j?.error) msg = j.error } } catch { /* non JSON */ }
+    throw new Error(msg)
+  }
+  return data as T
+}
+
+function UsersSettings() {
+  const { session } = useAuth()
+  const me = session?.user.id
+  const d = useData(async () => {
+    const [p, r] = await Promise.all([
+      supabase.from('profiles').select('id, full_name, email, active, created_at').order('full_name'),
+      supabase.from('user_roles').select('user_id, role'),
+    ])
+    let info: AuthInfo[] = []
+    let infoError: string | null = null
+    try { info = await adminUsers<AuthInfo[]>({ action: 'list' }) } catch (e) { infoError = (e as Error).message }
+    return { profiles: must(p), roles: must(r) as { user_id: string; role: string }[], info, infoError }
+  }, [])
+  const [err, setErr] = useState<string | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [inviting, setInviting] = useState(false)
+  const [f, setF] = useState({ full_name: '', email: '', roles: [] as string[] })
+
+  async function toggleRole(userId: string, role: string, has: boolean) {
+    setErr(null); setBusy(`${userId}${role}`)
+    const res = has
+      ? await supabase.from('user_roles').delete().eq('user_id', userId).eq('role', role as Enums<'app_role'>)
+      : await supabase.from('user_roles').insert({ user_id: userId, role: role as Enums<'app_role'>, granted_by: me })
+    setBusy(null)
+    if (res.error) setErr(humanError(res.error)); else void d.reload()
+  }
+  async function setActive(userId: string, active: boolean, name: string) {
+    if (!active && !confirm(`Désactiver le compte de ${name} ? La personne ne pourra plus se connecter. Vous pourrez le réactiver à tout moment.`)) return
+    setErr(null); setBusy(userId)
+    try { await adminUsers({ action: 'set_active', user_id: userId, active }); setMsg(active ? `${name} peut de nouveau se connecter.` : `Le compte de ${name} est désactivé.`) } catch (e) { setErr((e as Error).message) }
+    setBusy(null); void d.reload()
+  }
+  async function resend(email: string) {
+    setErr(null); setBusy(email)
+    try {
+      const r = await adminUsers<{ sent: string }>({ action: 'resend', email })
+      setMsg(r.sent === 'invite' ? `Invitation renvoyée à ${email}.` : `Lien de changement de mot de passe envoyé à ${email}.`)
+    } catch (e) { setErr((e as Error).message) }
+    setBusy(null)
+  }
+  async function invite() {
+    setErr(null); setBusy('invite')
+    try {
+      await adminUsers({ action: 'invite', ...f })
+      setMsg(`Invitation envoyée à ${f.email}. La personne reçoit un e-mail pour choisir son mot de passe.`)
+      setInviting(false); setF({ full_name: '', email: '', roles: [] }); void d.reload()
+    } catch (e) { setErr((e as Error).message) }
+    setBusy(null)
+  }
+
+  const fmt = (s: string | null) => (s ? new Date(s).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—')
+  return (
+    <Card title="Utilisateurs et rôles" actions={<Button onClick={() => { setInviting(true); setErr(null) }}>Inviter une personne</Button>}>
+      <p className="mb-3 text-sm text-nuit/60">Chaque personne ne voit que ce que ses rôles autorisent. Cliquez sur un rôle pour l'ajouter ou le retirer : le changement s'applique à sa prochaine page.</p>
+      {msg && <div className="mb-3 rounded bg-emerald-50 p-2 text-sm text-emerald-900">{msg}</div>}
+      <ErrorBox message={err ?? d.error} />
+      {d.data?.infoError && <p className="mb-2 text-xs text-amber-800">Statut des invitations indisponible : {d.data.infoError}</p>}
+      {d.loading && !d.data ? <Loading /> : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs uppercase tracking-wide text-nuit/55"><tr><th className="py-2">Personne</th><th>Rôles</th><th>Statut</th><th>Dernière connexion</th><th /></tr></thead>
+            <tbody className="divide-y divide-beige-200">
+              {d.data?.profiles.map((p) => {
+                const mine = d.data!.roles.filter((r) => r.user_id === p.id).map((r) => r.role)
+                const info = d.data!.info.find((i) => i.id === p.id)
+                const pending = info && !info.confirmed_at
+                const self = p.id === me
+                return (
+                  <tr key={p.id} className={p.active ? '' : 'opacity-60'}>
+                    <td className="py-2 pr-2"><div className="font-medium">{p.full_name || '—'}{self && <span className="ml-1 text-xs text-nuit/50">(vous)</span>}</div><div className="text-xs text-nuit/55">{p.email}</div></td>
+                    <td className="pr-2">
+                      <div className="flex flex-wrap gap-1">
+                        {ROLE_INFO.map(([code, label, help]) => {
+                          const has = mine.includes(code)
+                          const locked = self && code === 'admin'
+                          return <button key={code} title={locked ? 'Vous ne pouvez pas retirer votre propre rôle administrateur' : help} disabled={locked || busy === `${p.id}${code}` || !p.active}
+                            onClick={() => void toggleRole(p.id, code, has)}
+                            className={`rounded-full border px-2 py-0.5 text-xs ${has ? 'border-nuit bg-nuit text-ivoire' : 'border-beige-400 text-nuit/60 hover:bg-casse'} disabled:cursor-not-allowed`}>{label}</button>
+                        })}
+                      </div>
+                      {mine.length === 0 && p.active && <div className="mt-1 text-xs text-amber-800">Aucun rôle : la personne ne voit rien.</div>}
+                    </td>
+                    <td className="whitespace-nowrap">{!p.active ? <Badge className="bg-rose-100 text-rose-900">Désactivé</Badge> : pending ? <Badge className="bg-amber-100 text-amber-900">Invitation envoyée</Badge> : <Badge className="bg-emerald-100 text-emerald-900">Actif</Badge>}</td>
+                    <td className="whitespace-nowrap text-xs text-nuit/60">{fmt(info?.last_sign_in_at ?? null)}</td>
+                    <td className="whitespace-nowrap text-right">
+                      {p.active && p.email && <Button variant="ghost" busy={busy === p.email} onClick={() => void resend(p.email!)}>{pending ? 'Renvoyer l\'invitation' : 'Lien mot de passe'}</Button>}
+                      {!self && <Button variant="ghost" className={p.active ? 'text-rose-700' : ''} busy={busy === p.id} onClick={() => void setActive(p.id, !p.active, p.full_name || p.email || '')}>{p.active ? 'Désactiver' : 'Réactiver'}</Button>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Modal open={inviting} onClose={() => setInviting(false)} title="Inviter une personne"
+        footer={<><Button variant="secondary" onClick={() => setInviting(false)}>Annuler</Button><Button busy={busy === 'invite'} onClick={() => void invite()}>Envoyer l'invitation</Button></>}>
+        <div className="space-y-3">
+          <ErrorBox message={err} />
+          <Field label="Nom et prénom *"><input className="input" value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} /></Field>
+          <Field label="E-mail *"><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+          <div><span className="label">Rôles *</span>
+            <div className="space-y-1">{ROLE_INFO.map(([code, label, help]) => (
+              <label key={code} className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={f.roles.includes(code)} onChange={(e) => setF({ ...f, roles: e.target.checked ? [...f.roles, code] : f.roles.filter((x) => x !== code) })} />
+                <span><b>{label}</b> <span className="text-nuit/60">– {help}</span></span></label>
+            ))}</div>
+          </div>
+          <p className="text-xs text-nuit/55">La personne reçoit un e-mail de Supabase avec un lien pour choisir son mot de passe. Pensez à vérifier ses courriers indésirables.</p>
+        </div>
+      </Modal>
+    </Card>
   )
 }

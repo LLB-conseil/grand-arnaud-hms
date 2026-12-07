@@ -26,7 +26,7 @@ export default function SetPassword({ onDone, standalone }: { onDone: () => void
 
   const form = (
     <form onSubmit={submit} className="space-y-4 rounded-xl bg-ivoire p-6 shadow-xl">
-      <h2 className="text-2xl font-semibold">Nouveau mot de passe</h2>
+      <h2 className="text-2xl font-semibold">Choisissez votre mot de passe</h2>
       <Field label="Mot de passe" hint="10 caractères minimum">
         <input className="input" type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
       </Field>

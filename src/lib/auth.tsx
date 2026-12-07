@@ -18,6 +18,9 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null)
 
+// Lien d'invitation : la personne doit d'abord choisir son mot de passe (lu avant que Supabase nettoie l'adresse)
+const INVITED = typeof window !== 'undefined' && /type=(invite|signup)/.test(window.location.hash)
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<Tables<'profiles'> | null>(null)
@@ -25,7 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [permissions, setPermissions] = useState<Set<string>>(new Set())
   const [establishment, setEstablishment] = useState<Tables<'establishments'> | null>(null)
   const [loading, setLoading] = useState(true)
-  const [recovery, setRecovery] = useState(false)
+  const [recovery, setRecovery] = useState(INVITED)
 
   const load = useCallback(async (s: Session | null) => {
     setSession(s)

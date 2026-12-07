@@ -408,5 +408,20 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');
 select pg_temp.fails(format('select public.anonymize_guest(%L, %L)', (select guest_id from t_martin), 'test'), 'séjour', 'Anonymisation refusée si séjour à venir');
 reset role;
 
+-- ---------------------------------------------------------------------
+-- Gestion des comptes : garde-fous administrateur
+-- ---------------------------------------------------------------------
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+select pg_temp.fails($$update public.profiles set active = false where id = '00000000-0000-0000-0000-0000000000a1'$$, 'propre compte', 'Admin : ne peut pas désactiver son propre compte');
+reset role;
+select pg_temp.fails($$delete from public.user_roles where role = 'admin'$$, 'au moins un administrateur', 'Il reste toujours un administrateur actif');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+update public.profiles set active = false where id = '00000000-0000-0000-0000-0000000000a3';
+reset role;
+select pg_temp.ok((select not active from public.profiles where id = '00000000-0000-0000-0000-0000000000a3'), 'Admin : désactive le compte d''un employé');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select pg_temp.ok((select count(*) = 0 from public.rooms), 'Compte désactivé : plus aucun accès');
+reset role;
+
 \o
 \echo 'TOUS LES SCÉNARIOS SONT PASSÉS'
