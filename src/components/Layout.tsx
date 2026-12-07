@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { NotificationBell } from './Notifications'
-import { NavLink, Outlet } from 'react-router-dom'
+import { ErrorBoundary } from './ErrorBoundary'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   BarChart3, BedDouble, Briefcase, CalendarDays, CalendarRange, ClipboardList, Contact, FileText, Heart,
   LayoutDashboard, ListChecks, LogOut, Menu, PieChart, Receipt, Settings, Sparkles, TrendingUp, Users, Wrench, X,
@@ -35,6 +36,7 @@ export const NAV: NavItem[] = [
 
 export function Layout() {
   const { profile, roles, can, signOut, establishment } = useAuth()
+  const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
   const items = NAV.filter((n) => canSee(n, can) || (n.to === '/' && roles.length > 0))
 
@@ -91,7 +93,7 @@ export function Layout() {
           <NotificationBell />
         </header>
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <Outlet />
+          <ErrorBoundary key={pathname}><Outlet /></ErrorBoundary>
         </main>
         <footer className="px-8 pb-4 text-xs text-nuit/40">Le pilotage intelligent de notre établissement.</footer>
       </div>

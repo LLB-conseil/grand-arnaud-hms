@@ -38,7 +38,7 @@ export function NotificationBell({ dark = false }: { dark?: boolean }) {
   useEffect(() => {
     if (!user) return
     void load()
-    const ch = supabase.channel('notif-bell').on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => void load()).subscribe()
+    const ch = supabase.channel(`notif-bell-${Math.random().toString(36).slice(2)}`).on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => void load()).subscribe()
     const t = setInterval(() => void load(), 5 * 60_000)
     return () => { void supabase.removeChannel(ch); clearInterval(t) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
