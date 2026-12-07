@@ -1,0 +1,412 @@
+-- =====================================================================
+-- Scénarios de tests métier – exécuter sur une base de TEST uniquement
+-- psql -v ON_ERROR_STOP=1 -f tests/01_scenarios_metier.sql
+-- =====================================================================
+\set QUIET on
+\o /dev/null
+set client_min_messages = notice;
+
+create or replace function pg_temp.ok(p_cond boolean, p_label text) returns void language plpgsql as $$
+begin
+  if p_cond then raise notice 'OK    %', p_label; else raise exception 'ÉCHEC %', p_label; end if;
+end $$;
+
+-- Exécute p_sql et vérifie qu'il échoue avec un message contenant p_pattern
+create or replace function pg_temp.fails(p_sql text, p_pattern text, p_label text) returns void language plpgsql as $$
+begin
+  begin
+    execute p_sql;
+  exception when others then
+    if sqlerrm ilike '%' || p_pattern || '%' then raise notice 'OK    % (refusé : %)', p_label, sqlerrm; return; end if;
+    raise exception 'ÉCHEC % : erreur inattendue « % »', p_label, sqlerrm;
+  end;
+  raise exception 'ÉCHEC % : l''opération aurait dû être refusée', p_label;
+end $$;
+
+create or replace function pg_temp.as_user(p_uid uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', coalesce(p_uid::text, ''), false);
+  execute case when p_uid is null then 'set role anon' else 'set role authenticated' end;
+end $$;
+grant execute on all functions in schema pg_temp to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- Données de test (n'existent que dans cette base de test)
+-- ---------------------------------------------------------------------
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-0000000000a1', 'admin@test.local'),
+  ('00000000-0000-0000-0000-0000000000a2', 'reception@test.local'),
+  ('00000000-0000-0000-0000-0000000000a3', 'menage@test.local'),
+  ('00000000-0000-0000-0000-0000000000a4', 'finance@test.local'),
+  ('00000000-0000-0000-0000-0000000000a5', 'commercial@test.local'),
+  ('00000000-0000-0000-0000-0000000000a6', 'direction@test.local');
+select public.bootstrap_admin('admin@test.local');
+insert into public.user_roles (user_id, role) values
+  ('00000000-0000-0000-0000-0000000000a2', 'reception'),
+  ('00000000-0000-0000-0000-0000000000a3', 'housekeeping'),
+  ('00000000-0000-0000-0000-0000000000a4', 'finance'),
+  ('00000000-0000-0000-0000-0000000000a5', 'commercial'),
+  ('00000000-0000-0000-0000-0000000000a6', 'direction');
+
+create temp table ctx as select (select id from public.establishments limit 1) as est;
+grant select on ctx to authenticated, anon;
+
+-- L'administrateur paramètre un type et 3 chambres de test
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+insert into public.room_types (establishment_id, code, name) select est, 'TEST', 'Type test' from ctx;
+insert into public.rooms (establishment_id, room_type_id, number, sort_order)
+select ctx.est, rt.id, n::text, n from ctx, public.room_types rt, generate_series(1, 3) n where rt.code = 'TEST';
+select pg_temp.ok((select count(*) from public.room_status) = 3, 'Statut ménage initialisé pour chaque chambre');
+
+-- ---------------------------------------------------------------------
+-- PMS : réservations et anti double-réservation
+-- ---------------------------------------------------------------------
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');  -- réception
+insert into public.guests (id, establishment_id, first_name, last_name, email)
+select '10000000-0000-0000-0000-000000000001', est, 'Jeanne', 'Testeur', 'jeanne@test.local' from ctx;
+
+insert into public.reservations (id, establishment_id, guest_id, channel_id, status, arrival_date, departure_date, adults, deposit_required)
+select '20000000-0000-0000-0000-000000000001', ctx.est, '10000000-0000-0000-0000-000000000001', ch.id, 'confirmee',
+       current_date + 3, current_date + 5, 2, 50
+  from ctx, public.reservation_channels ch where ch.code = 'direct';
+insert into public.reservation_rooms (reservation_id, room_type_id, room_id, arrival_date, departure_date, nightly_rate_ttc)
+select '20000000-0000-0000-0000-000000000001', r.room_type_id, r.id, current_date + 3, current_date + 5, 150
+  from public.rooms r where r.number = '1';
+select pg_temp.ok((select number like 'RES-%' from public.reservations where id = '20000000-0000-0000-0000-000000000001'), 'Numéro de réservation automatique');
+select pg_temp.ok((select nights = 2 from public.reservations where id = '20000000-0000-0000-0000-000000000001'), 'Nombre de nuits calculé');
+select pg_temp.ok((select count(*) = 2 from public.reservation_room_nights), 'Ventilation par nuit (2 nuits)');
+
+-- 2e réservation qui chevauche la chambre 1
+insert into public.reservations (id, establishment_id, guest_id, channel_id, status, arrival_date, departure_date)
+select '20000000-0000-0000-0000-000000000002', ctx.est, '10000000-0000-0000-0000-000000000001', ch.id, 'demande',
+       current_date + 4, current_date + 6 from ctx, public.reservation_channels ch where ch.code = 'airbnb';
+insert into public.reservation_rooms (id, reservation_id, room_type_id, room_id, arrival_date, departure_date, nightly_rate_ttc)
+select '21000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000002', r.room_type_id, r.id, current_date + 4, current_date + 6, 140
+  from public.rooms r where r.number = '1';
+select pg_temp.ok(true, 'Une simple « demande » ne bloque pas la chambre');
+select pg_temp.fails($$update public.reservations set status = 'confirmee' where id = '20000000-0000-0000-0000-000000000002'$$,
+                     'Conflit', 'Double réservation refusée à la confirmation');
+-- départ le jour de l'arrivée suivante : autorisé
+update public.reservation_rooms set arrival_date = current_date + 5, departure_date = current_date + 7
+ where id = '21000000-0000-0000-0000-000000000002';
+update public.reservations set status = 'confirmee', arrival_date = current_date + 5, departure_date = current_date + 7
+ where id = '20000000-0000-0000-0000-000000000002';
+select pg_temp.ok(true, 'Enchaînement départ/arrivée le même jour accepté');
+select pg_temp.fails($$update public.reservation_rooms set arrival_date = current_date + 4 where id = '21000000-0000-0000-0000-000000000002'$$,
+                     'Conflit', 'Allongement de séjour en chevauchement refusé');
+
+-- Déplacement vers la chambre 2 puis annulation : la chambre est libérée
+update public.reservation_rooms set room_id = (select id from public.rooms where number = '2') where id = '21000000-0000-0000-0000-000000000002';
+update public.reservations set status = 'annulee' where id = '20000000-0000-0000-0000-000000000002';
+select pg_temp.ok((select count(*) = 0 from public.room_allocations a join public.reservation_rooms rr on rr.id = a.reservation_room_id
+                    where rr.reservation_id = '20000000-0000-0000-0000-000000000002'), 'Annulation : chambre libérée');
+select pg_temp.ok((select cancelled_at is not null from public.reservations where id = '20000000-0000-0000-0000-000000000002'), 'Date d''annulation horodatée');
+
+-- ---------------------------------------------------------------------
+-- Maintenance => chambre indisponible
+-- ---------------------------------------------------------------------
+insert into public.maintenance_tickets (id, establishment_id, room_id, title, priority, blocks_room, block_from, block_to)
+select '30000000-0000-0000-0000-000000000001', ctx.est, r.id, 'Fuite salle de bain', 'haute', true, current_date + 10, current_date + 12
+  from ctx, public.rooms r where r.number = '3';
+select pg_temp.ok(public.room_capacity((select id from public.room_types where code = 'TEST'), current_date + 10) = 2,
+                  'Chambre en maintenance retirée de la capacité vendable');
+select pg_temp.fails($$insert into public.reservation_rooms (reservation_id, room_type_id, room_id, arrival_date, departure_date)
+                      select '20000000-0000-0000-0000-000000000001', room_type_id, id, current_date + 11, current_date + 13 from public.rooms where number = '3'$$,
+                     'Conflit', 'Réservation impossible sur une chambre hors service');
+select pg_temp.fails($$insert into public.maintenance_tickets (establishment_id, room_id, title, blocks_room, block_from, block_to)
+                      select est, (select id from public.rooms where number = '1'), 'Peinture', true, current_date + 4, current_date + 5 from ctx$$,
+                     'réservation existe', 'Blocage maintenance refusé sur une chambre réservée');
+update public.maintenance_tickets set status = 'termine' where id = '30000000-0000-0000-0000-000000000001';
+select pg_temp.ok(public.room_capacity((select id from public.room_types where code = 'TEST'), current_date + 10) = 3,
+                  'Ticket clôturé : chambre remise en vente');
+
+-- ---------------------------------------------------------------------
+-- Arrivée / départ => tâche de ménage visible en réception
+-- ---------------------------------------------------------------------
+update public.reservations set status = 'en_sejour' where id = '20000000-0000-0000-0000-000000000001';
+select pg_temp.ok((select occupied from public.room_status s join public.rooms r on r.id = s.room_id where r.number = '1'), 'Check-in : chambre occupée');
+update public.reservations set status = 'terminee' where id = '20000000-0000-0000-0000-000000000001';
+select pg_temp.ok((select count(*) = 1 from public.housekeeping_tasks), 'Check-out : tâche de ménage créée');
+select pg_temp.ok((select hk_status = 'a_nettoyer' from public.room_status s join public.rooms r on r.id = s.room_id where r.number = '1'),
+                  'Check-out : chambre « à nettoyer »');
+
+-- Housekeeping : voit son planning, jamais les clients
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select pg_temp.ok((select count(*) = 0 from public.guests), 'Ménage : aucun accès aux fiches clients');
+select pg_temp.ok((select count(*) = 0 from public.reservations), 'Ménage : aucun accès aux réservations');
+select pg_temp.ok((select count(*) = 3 from public.housekeeping_board(current_date)), 'Ménage : tableau des chambres sans données client');
+update public.housekeeping_tasks set status = 'en_cours';
+update public.housekeeping_tasks set status = 'controle';
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+select pg_temp.ok((select hk_status = 'prete' from public.room_status s join public.rooms r on r.id = s.room_id where r.number = '1'),
+                  'Réception : chambre contrôlée => « prête » en temps réel');
+
+-- ---------------------------------------------------------------------
+-- Facturation individuelle
+-- ---------------------------------------------------------------------
+insert into public.reservation_charges (reservation_id, label, nature, quantity, unit_price_ttc, vat_rate)
+values ('20000000-0000-0000-0000-000000000001', 'Petit-déjeuner', 'petit_dejeuner', 4, 15, 10),
+       ('20000000-0000-0000-0000-000000000001', 'Bouteille de vin', 'boissons', 1, 36, 20);
+select pg_temp.ok((select total_ttc = 396 and balance = 396 from public.v_reservation_balance where reservation_id = '20000000-0000-0000-0000-000000000001'),
+                  'Solde réservation = 2×150 + 4×15 + 36 = 396 €');
+insert into public.payments (establishment_id, method_id, amount, reservation_id)
+select est, (select id from public.payment_methods where code = 'virement'), 100, '20000000-0000-0000-0000-000000000001' from ctx;
+select pg_temp.ok((select balance = 296 and deposit_missing = 0 from public.v_reservation_balance where reservation_id = '20000000-0000-0000-0000-000000000001'),
+                  'Acompte enregistré => solde recalculé (296 €)');
+select pg_temp.fails($$insert into public.payments (establishment_id, method_id, amount, reservation_id, psp_reference)
+                      select est, (select id from public.payment_methods where code='carte'), 10, '20000000-0000-0000-0000-000000000001', '4970101234567890' from ctx$$,
+                     'check constraint', 'Numéro de carte refusé dans les paiements');
+
+create temp table t_inv as select public.create_invoice_from_reservation('20000000-0000-0000-0000-000000000001') as id;
+select pg_temp.ok((select abs(total_ttc - 396) <= 0.02 from public.invoices where id = (select id from t_inv)), 'Facture brouillon : TTC = 396 €');
+select pg_temp.fails($$update public.invoices set status = 'emise' where id = (select id from t_inv)$$, 'issue_invoice', 'Émission directe interdite');
+select pg_temp.ok(public.issue_invoice((select id from t_inv)) = 'FAC-' || extract(year from current_date) || '-00001', 'Numérotation chronologique FAC-AAAA-00001');
+select pg_temp.fails($$update public.invoice_items set unit_price_ht = 1 where invoice_id = (select id from t_inv)$$, 'avoir', 'Lignes d''une facture émise non modifiables');
+select pg_temp.fails($$update public.invoices set notes = 'x' where id = (select id from t_inv)$$, 'modification interdite', 'Facture émise non modifiable');
+select pg_temp.fails($$delete from public.invoices where id = (select id from t_inv)$$, 'suppression interdite', 'Facture émise non supprimable');
+update public.invoices set sent_at = now() where id = (select id from t_inv);
+select pg_temp.ok(true, 'Date d''envoi email enregistrable sur facture émise');
+create temp table t_av as select public.create_credit_note((select id from t_inv), 'Geste commercial') as id;
+select pg_temp.ok(public.issue_invoice((select id from t_av)) like 'AV-%', 'Avoir émis dans sa propre série');
+select pg_temp.ok((select total_ttc < 0 from public.invoices where id = (select id from t_av)), 'Avoir en montant négatif');
+
+-- ---------------------------------------------------------------------
+-- Événementiel : catalogue, devis, acceptation, espaces, facturation
+-- ---------------------------------------------------------------------
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+insert into public.event_spaces (id, establishment_id, name) select '40000000-0000-0000-0000-000000000001', est, 'Espace test' from ctx;
+insert into public.catalog_items (id, establishment_id, category_id, reference, name, unit, vat_rate)
+select '41000000-0000-0000-0000-000000000001', ctx.est, c.id, 'T-SALLE', 'Location espace test', 'jour', 20
+  from ctx, public.catalog_categories c where c.code = 'SALLE';
+insert into public.catalog_items (id, establishment_id, category_id, reference, name, unit, vat_rate)
+select '41000000-0000-0000-0000-000000000002', ctx.est, c.id, 'T-DINER', 'Dîner test', 'personne', 10
+  from ctx, public.catalog_categories c where c.code = 'DIN';
+insert into public.catalog_prices (item_id, price_list_id, price_ht, valid_from)
+select '41000000-0000-0000-0000-000000000001', id, 1000, current_date - 1 from public.price_lists where code = 'standard';
+insert into public.catalog_prices (item_id, price_list_id, price_ht, valid_from)
+select '41000000-0000-0000-0000-000000000002', id, 50, current_date - 1 from public.price_lists where code = 'standard';
+insert into public.catalog_prices (item_id, price_list_id, price_ht, valid_from)
+select '41000000-0000-0000-0000-000000000002', id, 60, current_date - 1 from public.price_lists where code = 'mariage';
+select pg_temp.ok(public.catalog_price('41000000-0000-0000-0000-000000000002', 'mariage', current_date) = 60, 'Grille « mariage » prioritaire');
+select pg_temp.ok(public.catalog_price('41000000-0000-0000-0000-000000000001', 'mariage', current_date) = 1000, 'Repli sur la grille standard');
+
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a5');  -- commercial
+insert into public.contacts (id, establishment_id, category, first_name, last_name, partner_first_name, partner_last_name, email)
+select '50000000-0000-0000-0000-000000000001', est, 'prospect_mariage', 'Alice', 'Essai', 'Bruno', 'Essai', 'alice@test.local' from ctx;
+insert into public.leads (id, establishment_id, contact_id, title, stage)
+select '51000000-0000-0000-0000-000000000001', est, '50000000-0000-0000-0000-000000000001', 'Mariage Essai', 'qualification' from ctx;
+insert into public.events (id, establishment_id, lead_id, event_type_id, contact_id, title, status, start_at, end_at, setup_start_at, teardown_end_at, guests_count)
+select '52000000-0000-0000-0000-000000000001', ctx.est, '51000000-0000-0000-0000-000000000001', et.id, '50000000-0000-0000-0000-000000000001',
+       'Mariage Essai', 'demande', (current_date + 200)::timestamptz + interval '15 hours', (current_date + 201)::timestamptz + interval '4 hours',
+       (current_date + 199)::timestamptz + interval '9 hours', (current_date + 201)::timestamptz + interval '18 hours', 100
+  from ctx, public.event_types et where et.code = 'MARIAGE';
+insert into public.event_space_bookings (event_id, space_id, usage, slot, layout)
+values ('52000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000001', 'evenement',
+        tstzrange((current_date + 199)::timestamptz + interval '9 hours', (current_date + 201)::timestamptz + interval '18 hours'), 'banquet');
+insert into public.event_services (event_id, item_id, label, quantity, unit_price_ht, vat_rate)
+values ('52000000-0000-0000-0000-000000000001', '41000000-0000-0000-0000-000000000001', 'Location espace', 1, public.catalog_price('41000000-0000-0000-0000-000000000001','mariage',current_date), 20),
+       ('52000000-0000-0000-0000-000000000001', '41000000-0000-0000-0000-000000000002', 'Dîner', 100, public.catalog_price('41000000-0000-0000-0000-000000000002','mariage',current_date), 10);
+
+create temp table t_q as select public.create_quote_from_event('52000000-0000-0000-0000-000000000001') as id;
+-- 1000 HT à 20 % + 6000 HT à 10 % => HT 7000, TVA 200 + 600 = 800, TTC 7800
+select pg_temp.ok((select total_ht = 7000 and total_vat = 800 and total_ttc = 7800 from public.quotes where id = (select id from t_q)),
+                  'Devis calculé : 7 000 € HT, 800 € TVA, 7 800 € TTC');
+update public.quotes set global_discount_pct = 10 where id = (select id from t_q);
+select pg_temp.ok((select total_ht = 6300 and total_ttc = 7020 from public.quotes where id = (select id from t_q)), 'Remise globale 10 % répercutée par taux de TVA');
+update public.quotes set global_discount_pct = 0 where id = (select id from t_q);
+
+-- hausse du catalogue après création : le devis ne bouge pas
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+update public.catalog_prices set valid_to = current_date where item_id = '41000000-0000-0000-0000-000000000002' and price_list_id = (select id from public.price_lists where code='mariage');
+insert into public.catalog_prices (item_id, price_list_id, price_ht, valid_from)
+select '41000000-0000-0000-0000-000000000002', id, 70, current_date from public.price_lists where code = 'mariage';
+select pg_temp.ok((select total_ht = 7000 from public.quotes where id = (select id from t_q)), 'Changement de prix catalogue sans effet sur le devis existant');
+
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a5');
+select pg_temp.ok(public.mark_quote_sent((select id from t_q)) like 'DEV-%', 'Envoi du devis : numéro attribué');
+select pg_temp.ok((select stage = 'devis_envoye' from public.leads where id = '51000000-0000-0000-0000-000000000001'), 'Pipeline : étape « devis envoyé »');
+select pg_temp.fails($$update public.quote_items set quantity = 120 where quote_id = (select id from t_q)$$, 'nouvelle version', 'Devis envoyé figé');
+select pg_temp.fails($$update public.quotes set total_ttc = 1 where id = (select id from t_q)$$, 'non modifiable', 'Totaux d''un devis envoyé figés');
+select public.accept_quote((select id from t_q), 'test', 'SIG-1');
+select pg_temp.ok((select status = 'confirme' from public.events where id = '52000000-0000-0000-0000-000000000001'), 'Devis accepté => dossier confirmé');
+select pg_temp.ok((select stage = 'confirme' from public.leads where id = '51000000-0000-0000-0000-000000000001'), 'Devis accepté => pipeline « confirmé »');
+select pg_temp.ok((select count(*) = 13 from public.event_tasks where event_id = '52000000-0000-0000-0000-000000000001'), 'Checklist mariage générée (13 tâches)');
+select pg_temp.ok((select sum(amount_ttc) = 7800 and count(*) = 2 from public.payment_schedules where event_id = '52000000-0000-0000-0000-000000000001'),
+                  'Échéancier acompte 30 % + solde = 7 800 €');
+select pg_temp.ok((select bool_and(firm) from public.event_space_bookings where event_id = '52000000-0000-0000-0000-000000000001'), 'Espaces bloqués à la confirmation');
+
+-- autre événement sur le même espace pendant le démontage
+insert into public.events (id, establishment_id, event_type_id, contact_id, title, status, start_at, end_at)
+select '52000000-0000-0000-0000-000000000002', ctx.est, et.id, '50000000-0000-0000-0000-000000000001', 'Séminaire concurrent', 'demande',
+       (current_date + 201)::timestamptz + interval '9 hours', (current_date + 201)::timestamptz + interval '17 hours'
+  from ctx, public.event_types et where et.code = 'SEM_JE';
+insert into public.event_space_bookings (event_id, space_id, slot)
+values ('52000000-0000-0000-0000-000000000002', '40000000-0000-0000-0000-000000000001',
+        tstzrange((current_date + 201)::timestamptz + interval '9 hours', (current_date + 201)::timestamptz + interval '17 hours'));
+select pg_temp.fails($$update public.events set status = 'option' where id = '52000000-0000-0000-0000-000000000002'$$,
+                     'Conflit d''espace', 'Conflit d''espace (pendant le démontage) refusé');
+
+-- fiche de fonction versionnée
+select pg_temp.ok(public.generate_function_sheet('52000000-0000-0000-0000-000000000001') = 1, 'Fiche de fonction v1');
+select pg_temp.ok(public.generate_function_sheet('52000000-0000-0000-0000-000000000001') = 1, 'Pas de nouvelle version sans changement');
+update public.events set guests_count = 110 where id = '52000000-0000-0000-0000-000000000001';
+select pg_temp.ok(public.generate_function_sheet('52000000-0000-0000-0000-000000000001') = 2, 'Modification du dossier => fiche v2');
+select pg_temp.ok((select changes_summary like '%participants%' from public.event_function_sheets where version = 2), 'Historique : rubrique modifiée tracée');
+
+-- acompte facturé puis facture finale avec déduction
+-- acompte encaissé AVANT la facture : il doit suivre la facture
+insert into public.payments (establishment_id, event_id, schedule_id, method_id, amount)
+select ctx.est, '52000000-0000-0000-0000-000000000001', (select id from public.payment_schedules where label like 'Acompte%' and event_id = '52000000-0000-0000-0000-000000000001'),
+       (select id from public.payment_methods where active limit 1), 2340 from ctx;
+create temp table t_dep as select public.create_deposit_invoice((select id from public.payment_schedules where label like 'Acompte%')) as id;
+select pg_temp.ok((select abs(total_ttc - 2340) <= 0.02 from public.invoices where id = (select id from t_dep)), 'Facture d''acompte 30 % = 2 340 € TTC');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a4');  -- finance émet
+select public.issue_invoice((select id from t_dep));
+create temp table t_fin as select public.create_final_event_invoice('52000000-0000-0000-0000-000000000001') as id;
+select public.issue_invoice((select id from t_fin));
+select pg_temp.ok((select abs(total_ttc - 5460) <= 0.02 from public.invoices where id = (select id from t_fin)), 'Facture finale = 7 800 – 2 340 = 5 460 € TTC');
+select pg_temp.ok((select payment_status = 'payee' from public.v_invoice_balance where invoice_id = (select id from t_dep)), 'Acompte encaissé avant facturation => facture d''acompte payée');
+insert into public.payments (establishment_id, event_id, schedule_id, method_id, amount)
+select ctx.est, '52000000-0000-0000-0000-000000000001', (select id from public.payment_schedules where label not like 'Acompte%' and event_id = '52000000-0000-0000-0000-000000000001'),
+       (select id from public.payment_methods where active limit 1), 5460 from ctx;
+select pg_temp.ok((select payment_status = 'payee' from public.v_invoice_balance where invoice_id = (select id from t_fin)), 'Solde encaissé sur l''échéance => facture finale payée');
+select pg_temp.ok((select coalesce(sum(amount_ht), 0) = 7000 from public.v_revenue_invoiced_net
+                    where activity = 'mariage'), 'CA facturé mariage = 7 000 € HT (acompte non compté deux fois)');
+
+-- ---------------------------------------------------------------------
+-- Finances : factures fournisseurs
+-- ---------------------------------------------------------------------
+insert into public.suppliers (id, establishment_id, name) select '60000000-0000-0000-0000-000000000001', est, 'Fournisseur test' from ctx;
+insert into public.supplier_invoices (id, establishment_id, file_path, file_sha256, file_mime, status, supplier_id, extracted)
+select '61000000-0000-0000-0000-000000000001', est, 'x/a.pdf', 'sha-a', 'application/pdf', 'a_valider', '60000000-0000-0000-0000-000000000001',
+       '{"montant_ttc": 120}' from ctx;
+select pg_temp.fails($$select public.validate_supplier_invoice('61000000-0000-0000-0000-000000000001')$$, 'manquants', 'Validation refusée si champs incomplets');
+update public.supplier_invoices set invoice_number = 'F-1', invoice_date = current_date, due_date = current_date + 30,
+       amount_ht = 100, amount_vat = 20, amount_ttc = 120, category_id = (select id from public.expense_categories where code = 'LINGE')
+ where id = '61000000-0000-0000-0000-000000000001';
+select pg_temp.ok((select coalesce(sum(amount_ht),0) = 0 from public.v_expenses_monthly), 'Facture non validée : jamais comptabilisée');
+select public.validate_supplier_invoice('61000000-0000-0000-0000-000000000001');
+select pg_temp.ok((select sum(amount_ht) = 100 from public.v_expenses_monthly), 'Facture validée => intégrée aux charges');
+select pg_temp.ok((select charges_variables = 100 and ca_mariages = 1000 and ca_restauration = 6000 from public.v_operating_account
+                    where month = date_trunc('month', current_date)::date), 'Compte d''exploitation : mariage hors F&B 1 000 €, restauration 6 000 €, charges 100 €');
+insert into public.supplier_invoices (id, establishment_id, file_path, file_sha256, file_mime, status, supplier_id, invoice_number, invoice_date,
+       amount_ht, amount_vat, amount_ttc, category_id)
+select '61000000-0000-0000-0000-000000000002', est, 'x/b.pdf', 'sha-b', 'image/jpeg', 'a_valider', '60000000-0000-0000-0000-000000000001', 'F-1', current_date,
+       100, 20, 120, (select id from public.expense_categories where code = 'LINGE') from ctx;
+select pg_temp.fails($$select public.validate_supplier_invoice('61000000-0000-0000-0000-000000000002')$$, 'Doublon', 'Doublon fournisseur détecté');
+select pg_temp.fails($$insert into public.supplier_invoices (establishment_id, file_path, file_sha256, file_mime) select est, 'x/c.pdf', 'sha-a', 'application/pdf' from ctx$$,
+                     'duplicate key', 'Même fichier déposé deux fois refusé');
+select pg_temp.fails($$update public.supplier_invoices set amount_ht = 1 where id = '61000000-0000-0000-0000-000000000001'$$, 'paiement', 'Facture fournisseur validée figée');
+update public.supplier_invoices set paid = true, paid_on = current_date where id = '61000000-0000-0000-0000-000000000001';
+select pg_temp.ok(true, 'Paiement fournisseur enregistrable après validation');
+
+-- budget : répartition mensuelle exacte
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');  -- direction
+select public.spread_budget((select id from public.budgets where line_code = 'hebergement'));
+select pg_temp.ok((select sum(amount_ht) = 110000 and count(*) = 12 from public.budget_months bm join public.budgets b on b.id = bm.budget_id
+                    where b.line_code = 'hebergement'), 'Budget 110 000 € réparti sur 12 mois sans écart d''arrondi');
+
+-- ---------------------------------------------------------------------
+-- Revenue Management
+-- ---------------------------------------------------------------------
+insert into public.pricing_rules (establishment_id, room_type_id, reference_rate_plan_id, base_price_ttc, min_price_ttc, max_price_ttc, weekend_uplift_pct)
+select est, (select id from public.room_types where code = 'TEST'), (select id from public.rate_plans where code = 'FLEX'), 150, 110, 260, 10 from ctx;
+insert into public.local_events (establishment_id, name, category, start_date, end_date, impact)
+select est, 'Événement test', 'congres', current_date + 30, current_date + 31, 'tres_fort' from ctx;
+select pg_temp.ok(public.generate_pricing_recommendations(current_date, current_date + 40) > 0, 'Recommandations générées');
+select pg_temp.ok((select recommended_price_ttc > current_price_ttc and justification like '%Événement test%'
+                    from public.pricing_recommendations where stay_date = current_date + 30), 'Événement très fort => hausse justifiée');
+select pg_temp.ok((select bool_and(recommended_price_ttc between 110 and 260) from public.pricing_recommendations), 'Plancher / plafond respectés');
+select public.decide_recommendation((select id from public.pricing_recommendations where stay_date = current_date + 30 and status = 'en_attente'), true, 'test');
+select pg_temp.ok((select source = 'recommandation' from public.room_rates where stay_date = current_date + 30), 'Acceptation humaine => grille interne mise à jour');
+select pg_temp.ok((public.kpi_period((select est from ctx), current_date + 3, current_date + 4)->>'taux_occupation')::numeric = 0.3333,
+                  'TO = 1 chambre vendue / 3 disponibles');
+
+-- ---------------------------------------------------------------------
+-- Sécurité et audit
+-- ---------------------------------------------------------------------
+select pg_temp.as_user(null);  -- anonyme
+select pg_temp.fails($$select count(*) from public.guests$$, 'permission denied', 'Anonyme : aucun accès aux données');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');  -- réception
+select pg_temp.ok((select count(*) = 0 from public.audit_logs), 'Réception : journal d''audit invisible');
+select pg_temp.ok((select count(*) = 0 from public.supplier_invoices), 'Réception : finances invisibles');
+select pg_temp.fails($$select public.validate_supplier_invoice('61000000-0000-0000-0000-000000000002')$$, 'Droit insuffisant', 'Réception : validation financière interdite');
+select pg_temp.fails($$insert into public.user_roles (user_id, role) values ('00000000-0000-0000-0000-0000000000a2', 'admin')$$,
+                     'row-level security', 'Auto-attribution du rôle admin impossible');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');  -- direction
+select pg_temp.ok((select count(*) > 20 from public.audit_logs), 'Direction : journal d''audit alimenté');
+select pg_temp.ok((select count(*) >= 1 from public.audit_logs where action = 'VALIDATE' and table_name = 'invoices'), 'Émission de facture journalisée');
+reset role;
+select pg_temp.fails($$update public.audit_logs set action = 'x'$$, 'lecture seule', 'Journal d''audit non modifiable (même propriétaire)');
+select pg_temp.fails($$delete from public.audit_logs$$, 'lecture seule', 'Journal d''audit non supprimable');
+
+-- ---------------------------------------------------------------------
+-- Routine quotidienne
+-- ---------------------------------------------------------------------
+insert into public.leads (establishment_id, contact_id, title, stage, next_action, next_action_at)
+select est, '50000000-0000-0000-0000-000000000001', 'Séminaire à relancer', 'devis_envoye', 'Rappeler le client', current_date from ctx;
+select pg_temp.ok(not (public.run_daily_automations((select est from ctx)) ? 'erreur'), 'Routine quotidienne exécutée sans erreur');
+select pg_temp.ok((select count(*) = 1 from public.notifications where kind = 'relance'), 'Alerte de relance commerciale produite');
+select public.run_daily_automations((select est from ctx));
+select pg_temp.ok((select count(*) = 1 from public.notifications where kind = 'relance'), 'Pas de doublon d''alerte au 2e passage');
+select pg_temp.ok((select count(*) > 0 from public.otb_snapshots), 'Photo du carnet (pickup) enregistrée');
+update public.automation_settings set enabled = false where code = 'revenue_management';
+select pg_temp.ok(not (public.run_daily_automations((select est from ctx)) ? 'recommandations'), 'Automatisation désactivable');
+
+-- ---------------------------------------------------------------------
+-- Sécurité : matrice des rôles (élévation de privilèges, données financières)
+-- ---------------------------------------------------------------------
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');  -- ménage
+select pg_temp.fails($$insert into public.user_roles (user_id, role) values ('00000000-0000-0000-0000-0000000000a3', 'admin')$$, 'row-level security', 'Ménage : ne peut pas se donner le rôle admin');
+select pg_temp.fails($$insert into public.user_permission_overrides (user_id, permission, granted) values ('00000000-0000-0000-0000-0000000000a3', 'settings.admin', true)$$, 'row-level security', 'Ménage : ne peut pas s''attribuer un droit');
+select pg_temp.ok((select count(*) = 0 from public.expense_categories), 'Ménage : ne voit pas les finances');
+select pg_temp.ok((select count(*) = 0 from public.invoices), 'Ménage : ne voit pas les factures');
+select pg_temp.fails($$select public.run_automations_now()$$, 'roit', 'Ménage : ne peut pas lancer la routine');
+select pg_temp.fails($$select public.export_guest_data('10000000-0000-0000-0000-000000000001')$$, 'roit', 'Ménage : pas d''export RGPD');
+select pg_temp.ok(not public.ai_available(), 'Ménage : pas d''accès à l''IA');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');  -- réception
+select pg_temp.fails($$select public.anonymize_guest('10000000-0000-0000-0000-000000000001', 'test')$$, 'roit', 'Réception : pas d''anonymisation');
+delete from public.audit_logs;
+reset role;
+select pg_temp.ok((select count(*) > 0 from public.audit_logs), 'Réception : tentative d''effacement du journal sans effet');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+
+-- ---------------------------------------------------------------------
+-- Rooming list d'un groupe
+-- ---------------------------------------------------------------------
+insert into public.groups (id, establishment_id, code, name, arrival_date, departure_date, rooms_blocked, status)
+select '70000000-0000-0000-0000-000000000001', est, 'GRP-TEST', 'Mariage test', current_date + 200, current_date + 202, 2, 'definitif' from ctx;
+select public.save_reservation(jsonb_build_object('establishment_id', (select est from ctx), 'group_id', '70000000-0000-0000-0000-000000000001',
+  'channel_id', (select id from public.reservation_channels where code = 'direct'), 'status', 'confirmee',
+  'arrival_date', current_date + 200, 'departure_date', current_date + 202, 'room_type_id', (select id from public.room_types where code = 'TEST'),
+  'guest', jsonb_build_object('last_name', 'Famille Martin'), 'occupant_name', 'M. et Mme Martin'));
+select pg_temp.ok((select count(*) = 1 from public.v_rooming_list where group_id = '70000000-0000-0000-0000-000000000001' and occupant_name = 'M. et Mme Martin'), 'Rooming list : réservation rattachée au groupe avec occupants');
+
+-- ---------------------------------------------------------------------
+-- RGPD : droit d'accès et effacement
+-- ---------------------------------------------------------------------
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');  -- direction
+select pg_temp.ok((public.export_guest_data('10000000-0000-0000-0000-000000000001')->'identite'->>'email') = 'jeanne@test.local', 'Export RGPD : identité du client');
+select pg_temp.ok((select count(*) = 1 from public.audit_logs where action = 'EXPORT' and record_id = '10000000-0000-0000-0000-000000000001'), 'Export RGPD tracé dans le journal');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+insert into public.guests (id, establishment_id, first_name, last_name, email, phone)
+select '10000000-0000-0000-0000-0000000000ff', est, 'Paul', 'Effacement', 'paul.efface@test.local', '0600000000' from ctx;
+insert into public.guest_internal_notes (guest_id, note) values ('10000000-0000-0000-0000-0000000000ff', 'Note sur Paul');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');
+select pg_temp.fails($$select public.anonymize_guest('10000000-0000-0000-0000-0000000000ff', '')$$, 'motif', 'Anonymisation : motif obligatoire');
+select public.anonymize_guest('10000000-0000-0000-0000-0000000000ff', 'Demande du client');
+reset role;
+select pg_temp.ok((select email is null and last_name = 'Client anonymisé' and anonymized_at is not null from public.guests where id = '10000000-0000-0000-0000-0000000000ff'), 'Anonymisation : fiche client effacée');
+select pg_temp.ok((select count(*) = 0 from public.guest_internal_notes where guest_id = '10000000-0000-0000-0000-0000000000ff'), 'Anonymisation : commentaires internes supprimés');
+select pg_temp.ok((select count(*) = 0 from public.audit_logs where old_data::text ilike '%paul.efface%' or new_data::text ilike '%paul.efface%' or new_data::text ilike '%Note sur Paul%'), 'Anonymisation : données personnelles caviardées dans le journal');
+select pg_temp.ok((select count(*) = 1 from public.audit_logs where action = 'ANONYMIZE' and record_id = '10000000-0000-0000-0000-0000000000ff'), 'Anonymisation tracée');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');
+reset role;
+create temp table t_martin as select guest_id from public.v_rooming_list where occupant_name = 'M. et Mme Martin';
+grant select on t_martin to authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');
+select pg_temp.fails(format('select public.anonymize_guest(%L, %L)', (select guest_id from t_martin), 'test'), 'séjour', 'Anonymisation refusée si séjour à venir');
+reset role;
+
+\o
+\echo 'TOUS LES SCÉNARIOS SONT PASSÉS'

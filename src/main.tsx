@@ -1,0 +1,93 @@
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import './index.css'
+import { AuthProvider, useAuth } from './lib/auth'
+import { Layout, NAV, canSee, type NavItem } from './components/Layout'
+import { Loading } from './components/ui'
+import Login from './pages/Login'
+import Dashboard from './pages/Dashboard'
+import Planning from './pages/Planning'
+import Reservations from './pages/Reservations'
+import Guests from './pages/Guests'
+import Housekeeping from './pages/Housekeeping'
+import Maintenance from './pages/Maintenance'
+import Settings from './pages/Settings'
+import ComingSoon from './pages/ComingSoon'
+import SetPassword from './pages/SetPassword'
+import Crm from './pages/Crm'
+import Events from './pages/Events'
+import QuotesInvoices from './pages/QuotesInvoices'
+import SpacesPlanning from './pages/SpacesPlanning'
+import FunctionSheets from './pages/FunctionSheets'
+import PrintDoc from './pages/PrintDoc'
+import SupplierInvoices from './pages/SupplierInvoices'
+import OperatingAccount from './pages/OperatingAccount'
+import Revenue from './pages/Revenue'
+import Reports from './pages/Reports'
+import RoomingLists from './pages/RoomingLists'
+
+function Guard({ item, children }: { item: NavItem; children: JSX.Element }) {
+  const { can } = useAuth()
+  if (!canSee(item, can)) {
+    return <div className="card p-6 text-sm">Votre profil n'a pas accès à ce module. Contactez l'administrateur si nécessaire.</div>
+  }
+  return children
+}
+
+function AppRoutes() {
+  const { session, loading, roles, recovery, clearRecovery } = useAuth()
+  const location = useLocation()
+  if (loading) return <div className="p-8"><Loading /></div>
+  if (!session) return <Login />
+  if (recovery) return <SetPassword standalone onDone={clearRecovery} />
+  if (roles.length === 0) {
+    return (
+      <div className="mx-auto mt-24 max-w-md card p-6 text-sm">
+        Votre compte est créé mais aucun rôle ne lui est encore attribué. L'administrateur doit vous en donner un.
+      </div>
+    )
+  }
+  const pages: Record<string, JSX.Element> = {
+    '/reservations': <Reservations />,
+    '/planning': <Planning />,
+    '/clients': <Guests />,
+    '/menage': <Housekeeping />,
+    '/maintenance': <Maintenance />,
+    '/parametres': <Settings />,
+    '/crm': <Crm />,
+    '/mariages': <Events activity="mariage" />,
+    '/seminaires': <Events activity="seminaire" />,
+    '/devis-factures': <QuotesInvoices />,
+    '/planning-salles': <SpacesPlanning />,
+    '/fiches-fonction': <FunctionSheets />,
+    '/factures-fournisseurs': <SupplierInvoices />,
+    '/compte-exploitation': <OperatingAccount />,
+    '/revenue': <Revenue />,
+    '/rapports': <Reports />,
+    '/rooming-lists': <RoomingLists />,
+  }
+  return (
+    <Routes location={location}>
+      <Route path="imprimer/:kind/:id" element={<PrintDoc />} />
+      <Route element={<Layout />}>
+        <Route index element={<Dashboard />} />
+        <Route path="mot-de-passe" element={<SetPassword onDone={() => history.back()} />} />
+        {NAV.filter((n) => n.to !== '/').map((n) => (
+          <Route key={n.to} path={n.to.slice(1)} element={<Guard item={n}>{pages[n.to] ?? <ComingSoon item={n} />}</Guard>} />
+        ))}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
+    </BrowserRouter>
+  </StrictMode>,
+)

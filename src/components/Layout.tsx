@@ -1,0 +1,100 @@
+import { useState } from 'react'
+import { NotificationBell } from './Notifications'
+import { NavLink, Outlet } from 'react-router-dom'
+import {
+  BarChart3, BedDouble, Briefcase, CalendarDays, CalendarRange, ClipboardList, Contact, FileText, Heart,
+  LayoutDashboard, ListChecks, LogOut, Menu, PieChart, Receipt, Settings, Sparkles, TrendingUp, Users, Wrench, X,
+} from 'lucide-react'
+import { useAuth } from '../lib/auth'
+
+export interface NavItem { to: string; label: string; icon: typeof LayoutDashboard; perm: string; ready: boolean; anyPerm?: string[] }
+
+export const canSee = (n: NavItem, can: (p: string) => boolean) => can(n.perm) || (n.anyPerm ?? []).some(can)
+
+// Ordre du cahier des charges (section 11). `ready` = module livré dans cette version.
+export const NAV: NavItem[] = [
+  { to: '/', label: 'Tableau de bord', icon: LayoutDashboard, perm: 'staff.basic', ready: true },
+  { to: '/reservations', label: 'Réservations', icon: CalendarDays, perm: 'reservations.read', ready: true },
+  { to: '/planning', label: 'Planning chambres', icon: BedDouble, perm: 'reservations.read', ready: true },
+  { to: '/clients', label: 'Clients', icon: Users, perm: 'guests.read', ready: true },
+  { to: '/rooming-lists', label: 'Rooming lists', icon: ListChecks, perm: 'reservations.read', ready: true },
+  { to: '/menage', label: 'Ménage', icon: Sparkles, perm: 'housekeeping.read', ready: true },
+  { to: '/maintenance', label: 'Maintenance', icon: Wrench, perm: 'maintenance.read', ready: true },
+  { to: '/mariages', label: 'Mariages', icon: Heart, perm: 'events.read', ready: true },
+  { to: '/seminaires', label: 'Séminaires', icon: Briefcase, perm: 'events.read', ready: true },
+  { to: '/crm', label: 'CRM commercial', icon: Contact, perm: 'crm.read', ready: true },
+  { to: '/devis-factures', label: 'Devis et factures', icon: FileText, perm: 'quotes.read', ready: true, anyPerm: ['billing.read'] },
+  { to: '/planning-salles', label: 'Planning des salles', icon: CalendarRange, perm: 'events.read', ready: true },
+  { to: '/fiches-fonction', label: 'Fiches de fonction', icon: ClipboardList, perm: 'function_sheets.read', ready: true },
+  { to: '/revenue', label: 'Revenue Management', icon: TrendingUp, perm: 'revenue.read', ready: true },
+  { to: '/factures-fournisseurs', label: 'Factures fournisseurs', icon: Receipt, perm: 'finance.read', ready: true },
+  { to: '/compte-exploitation', label: "Compte d'exploitation", icon: PieChart, perm: 'finance.read', ready: true },
+  { to: '/rapports', label: 'Rapports', icon: BarChart3, perm: 'reports.read', ready: true },
+  { to: '/parametres', label: 'Paramètres', icon: Settings, perm: 'settings.admin', ready: true, anyPerm: ['catalog.write'] },
+]
+
+export function Layout() {
+  const { profile, roles, can, signOut, establishment } = useAuth()
+  const [open, setOpen] = useState(false)
+  const items = NAV.filter((n) => canSee(n, can) || (n.to === '/' && roles.length > 0))
+
+  const nav = (
+    <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-3">
+      {items.map(({ to, label, icon: Icon, ready }) => (
+        <NavLink
+          key={to} to={to} end={to === '/'} onClick={() => setOpen(false)}
+          className={({ isActive }) =>
+            `flex items-center gap-3 rounded-md px-3 py-2 text-sm transition ${
+              isActive ? 'bg-or/20 text-or-light' : 'text-ivoire/80 hover:bg-white/5 hover:text-ivoire'}`}
+        >
+          <Icon size={17} strokeWidth={1.6} />
+          <span className="flex-1">{label}</span>
+          {!ready && <span className="rounded bg-white/10 px-1.5 text-[10px] uppercase tracking-wide text-ivoire/50">bientôt</span>}
+        </NavLink>
+      ))}
+    </nav>
+  )
+
+  const sidebar = (
+    <div className="flex h-full w-64 flex-col bg-nuit">
+      <div className="border-b border-white/10 px-5 py-5">
+        <div className="flex items-start justify-between"><div className="font-serif text-xl font-semibold tracking-wide text-ivoire">GRAND ARNAUD</div><div className="hidden lg:block"><NotificationBell dark /></div></div>
+        <div className="text-[11px] uppercase tracking-[0.2em] text-or-light">Hotel Management System</div>
+      </div>
+      {nav}
+      <div className="border-t border-white/10 px-4 py-3 text-xs text-ivoire/70">
+        <div className="truncate font-medium text-ivoire">{profile?.full_name || profile?.email}</div>
+        <div className="truncate">{roles.join(', ') || 'aucun rôle'}</div>
+        <NavLink to="/mot-de-passe" onClick={() => setOpen(false)} className="mt-2 block text-ivoire/70 hover:text-ivoire">Changer mon mot de passe</NavLink>
+        <button onClick={() => void signOut()} className="mt-2 flex items-center gap-2 text-ivoire/70 hover:text-ivoire">
+          <LogOut size={14} /> Se déconnecter
+        </button>
+      </div>
+    </div>
+  )
+
+  return (
+    <div className="flex min-h-screen">
+      <aside className="sticky top-0 hidden h-screen lg:block">{sidebar}</aside>
+      {open && (
+        <div className="fixed inset-0 z-40 flex lg:hidden" onClick={() => setOpen(false)}>
+          <div onClick={(e) => e.stopPropagation()}>{sidebar}</div>
+          <div className="flex-1 bg-nuit/40" />
+        </div>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-beige-200 bg-ivoire/95 px-4 py-3 backdrop-blur lg:hidden">
+          <button onClick={() => setOpen(!open)} aria-label="Menu" className="rounded p-1 hover:bg-beige-200">
+            {open ? <X size={20} /> : <Menu size={20} />}
+          </button>
+          <span className="flex-1 font-serif text-lg font-semibold">{establishment?.name ?? 'Grand Arnaud'}</span>
+          <NotificationBell />
+        </header>
+        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <Outlet />
+        </main>
+        <footer className="px-8 pb-4 text-xs text-nuit/40">Le pilotage intelligent de notre établissement.</footer>
+      </div>
+    </div>
+  )
+}
