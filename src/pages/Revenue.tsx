@@ -9,13 +9,14 @@ import { DEMAND, FACTOR_LABEL, IMPACT, pct } from '../lib/revenue'
 import { Badge, Button, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Stat } from '../components/ui'
 import RateGrid from '../components/RateGrid'
 import RevenueSettings from '../components/RevenueSettings'
+import Competitors from '../components/Competitors'
 
-type Tab = 'calendrier' | 'recos' | 'grille' | 'cal' | 'parametres'
+type Tab = 'calendrier' | 'recos' | 'concurrents' | 'grille' | 'cal' | 'parametres'
 
 export default function Revenue() {
   const { can } = useAuth()
   const [tab, setTab] = useState<Tab>('calendrier')
-  const tabs: [Tab, string][] = [['calendrier', 'Calendrier'], ['recos', 'Recommandations'], ['grille', 'Grille tarifaire'], ['cal', 'Revues tarifaires'], ['parametres', 'Paramètres']]
+  const tabs: [Tab, string][] = [['calendrier', 'Calendrier'], ['recos', 'Recommandations'], ['concurrents', 'Concurrents'], ['grille', 'Grille tarifaire'], ['cal', 'Revues tarifaires'], ['parametres', 'Paramètres']]
   return (
     <>
       <PageHeader title="Revenue Management" subtitle="Aide à la décision : le logiciel propose, vous décidez. Aucun prix n'est envoyé aux plateformes." />
@@ -24,6 +25,7 @@ export default function Revenue() {
       </div>
       {tab === 'calendrier' && <Calendar onRecos={() => setTab('recos')} />}
       {tab === 'recos' && <Recommendations />}
+      {tab === 'concurrents' && <Competitors />}
       {tab === 'grille' && <RateGrid />}
       {tab === 'cal' && <Reviews />}
       {tab === 'parametres' && <RevenueSettings />}

@@ -728,6 +728,132 @@ export type Database = {
           },
         ]
       }
+      competitor_rates: {
+        Row: {
+          competitor_id: string
+          created_at: string
+          created_by: string | null
+          details: string | null
+          id: string
+          kind: string
+          observed_on: string
+          price_ttc: number
+          source: string | null
+          stay_date: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          competitor_id: string
+          created_at?: string
+          created_by?: string | null
+          details?: string | null
+          id?: string
+          kind?: string
+          observed_on?: string
+          price_ttc: number
+          source?: string | null
+          stay_date?: string | null
+        }
+        Update: {
+          competitor_id?: string
+          created_at?: string
+          created_by?: string | null
+          details?: string | null
+          id?: string
+          kind?: string
+          observed_on?: string
+          price_ttc?: number
+          source?: string | null
+          stay_date?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "competitor_rates_competitor_id_fkey"
+            columns: ["competitor_id"]
+            isOneToOne: false
+            referencedRelation: "competitors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      competitors: {
+        Row: {
+          active: boolean
+          booking_url: string | null
+          capacity_seated: number | null
+          created_at: string
+          establishment_id: string
+          id: string
+          name: string
+          notes: string | null
+          rooms: number | null
+          segment: string
+          sort_order: number
+          town: string | null
+          website_url: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          booking_url?: string | null
+          capacity_seated?: number | null
+          created_at?: string
+          establishment_id: string
+          id?: string
+          name: string
+          notes?: string | null
+          rooms?: number | null
+          segment?: string
+          sort_order?: number
+          town?: string | null
+          website_url?: string | null
+        }
+        Update: {
+          active?: boolean
+          booking_url?: string | null
+          capacity_seated?: number | null
+          created_at?: string
+          establishment_id?: string
+          id?: string
+          name?: string
+          notes?: string | null
+          rooms?: number | null
+          segment?: string
+          sort_order?: number
+          town?: string | null
+          website_url?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "competitors_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "establishments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "competitors_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpi_daily"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "competitors_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_operating_account"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "competitors_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_revenue_calendar"
+            referencedColumns: ["establishment_id"]
+          },
+        ]
+      }
       contacts: {
         Row: {
           address_line: string | null
@@ -4924,6 +5050,75 @@ export type Database = {
           },
         ]
       }
+      revenue_benchmark_daily: {
+        Row: {
+          establishment_id: string
+          gap_pct: number | null
+          max_ttc: number | null
+          median_ttc: number | null
+          min_ttc: number | null
+          my_price_ttc: number | null
+          n: number
+          occupancy: number | null
+          snapshot_date: string
+          stay_date: string
+        }
+        ComputedFields: never
+        Insert: {
+          establishment_id: string
+          gap_pct?: number | null
+          max_ttc?: number | null
+          median_ttc?: number | null
+          min_ttc?: number | null
+          my_price_ttc?: number | null
+          n?: number
+          occupancy?: number | null
+          snapshot_date?: string
+          stay_date: string
+        }
+        Update: {
+          establishment_id?: string
+          gap_pct?: number | null
+          max_ttc?: number | null
+          median_ttc?: number | null
+          min_ttc?: number | null
+          my_price_ttc?: number | null
+          n?: number
+          occupancy?: number | null
+          snapshot_date?: string
+          stay_date?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "revenue_benchmark_daily_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "establishments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "revenue_benchmark_daily_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpi_daily"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "revenue_benchmark_daily_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_operating_account"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "revenue_benchmark_daily_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_revenue_calendar"
+            referencedColumns: ["establishment_id"]
+          },
+        ]
+      }
       revenue_reviews: {
         Row: {
           actions: NonNullable<Json>
@@ -6337,6 +6532,15 @@ export type Database = {
         Args: { p_date: string; p_item: string; p_price_list_code: string }
         Returns: number
       }
+      competitor_benchmark: {
+        Args: { p_date: string; p_est: string }
+        Returns: {
+          max_ttc: number
+          median_ttc: number
+          min_ttc: number
+          n: number
+        }[]
+      }
       create_credit_note: {
         Args: { p_invoice: string; p_reason: string }
         Returns: string
@@ -6413,8 +6617,20 @@ export type Database = {
         Returns: undefined
       }
       mark_quote_sent: { Args: { p_quote: string }; Returns: string }
+      mfa_ok: { Args: Record<PropertyKey, never>; Returns: boolean }
+      mfa_status: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          enabled: boolean
+          user_id: string
+        }[]
+      }
       my_permissions: { Args: Record<PropertyKey, never>; Returns: string[] }
       my_profile_active: { Args: Record<PropertyKey, never>; Returns: boolean }
+      my_reference_price: {
+        Args: { p_date: string; p_est: string }
+        Returns: number
+      }
       next_document_number: {
         Args: { p_date?: string; p_establishment: string; p_series: string }
         Returns: string
@@ -6445,6 +6661,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      refresh_benchmark: { Args: Record<PropertyKey, never>; Returns: number }
       reservation_holds_inventory: {
         Args: { s: Database["public"]["Enums"]["reservation_status"] }
         Returns: boolean
@@ -6493,6 +6710,7 @@ export type Database = {
         }[]
       }
       sync_reservation_room: { Args: { p_rr_id: string }; Returns: undefined }
+      sync_tourist_tax: { Args: { p_res: string }; Returns: undefined }
       take_otb_snapshot: { Args: { p_days?: number }; Returns: number }
       validate_supplier_invoice: { Args: { p_id: string }; Returns: undefined }
     }

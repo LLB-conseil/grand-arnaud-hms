@@ -530,5 +530,30 @@ select pg_temp.ok((select quantity * unit_price_ttc = 2.88 from public.reservati
 reset role;
 update public.automation_settings set enabled = false where code = 'taxe_sejour';
 
+-- ---------------------------------------------------------------------
+-- Benchmark concurrentiel
+-- ---------------------------------------------------------------------
+reset role;
+select set_config('request.jwt.claim.sub', '', false);
+insert into public.competitors (id, establishment_id, name, segment) select ('c0000000-0000-0000-0000-00000000000' || i)::uuid, est, 'Concurrent ' || i, 'les_deux' from ctx, generate_series(1, 3) i;
+insert into public.competitors (establishment_id, name, segment) select est, 'Palace de référence', 'reference' from ctx;
+insert into public.competitor_rates (competitor_id, stay_date, price_ttc, observed_on) values
+  ('c0000000-0000-0000-0000-000000000001', current_date + 36, 240, current_date),
+  ('c0000000-0000-0000-0000-000000000002', current_date + 36, 260, current_date),
+  ('c0000000-0000-0000-0000-000000000003', current_date + 36, 250, current_date - 100),  -- trop ancien : ignoré
+  ('c0000000-0000-0000-0000-000000000003', current_date + 36, 230, current_date - 2);
+insert into public.competitor_rates (competitor_id, stay_date, price_ttc) select id, current_date + 36, 900 from public.competitors where segment = 'reference';
+select pg_temp.ok((select median_ttc = 240 and n = 3 from public.competitor_benchmark((select est from ctx), current_date + 36)), 'Médiane des derniers relevés frais, repère haut de gamme exclu');
+select public.generate_pricing_recommendations(current_date + 36, current_date + 36);
+select pg_temp.ok((select recommended_price_ttc > current_price_ttc and justification like '%Concurrents : médiane 240%'
+                    from public.pricing_recommendations where stay_date = current_date + 36 and status = 'en_attente'), 'Concurrents nettement plus chers : hausse proposée et justifiée');
+select pg_temp.ok(public.refresh_benchmark() > 100, 'Photo nocturne du positionnement');
+select pg_temp.ok((select gap_pct < 0 and n = 3 from public.revenue_benchmark_daily where stay_date = current_date + 36), 'Écart de prix enregistré');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select pg_temp.ok((select count(*) = 0 from public.competitors), 'Ménage : ne voit pas les concurrents');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');
+select pg_temp.ok((select count(*) = 10 from public.competitors), 'Direction : voit les concurrents (6 retenus + 4 de test)');
+reset role;
+
 \o
 \echo 'TOUS LES SCÉNARIOS SONT PASSÉS'
