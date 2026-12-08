@@ -469,5 +469,24 @@ select pg_temp.ok(public.anonymize_expired() >= 1, 'Conservation : anonymisation
 reset role;
 select pg_temp.ok((select anonymized_at is not null from public.guests where id = '10000000-0000-0000-0000-0000000000ee'), 'Conservation : fiche anonymisée');
 
+-- ---------------------------------------------------------------------
+-- Double authentification : sans le code, aucun droit
+-- ---------------------------------------------------------------------
+reset role;
+insert into auth.mfa_factors (user_id, status) values ('00000000-0000-0000-0000-0000000000a2', 'verified');
+select set_config('request.jwt.claims', '{"aal":"aal1"}', false);
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+select pg_temp.ok(not public.has_perm('reservations.read'), 'MFA activée, code non saisi : aucun droit');
+select pg_temp.ok((select count(*) = 0 from public.reservations), 'MFA activée, code non saisi : réservations invisibles');
+select set_config('request.jwt.claims', '{"aal":"aal2"}', false);
+select pg_temp.ok(public.has_perm('reservations.read'), 'MFA activée, code saisi : droits rétablis');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+select set_config('request.jwt.claims', '{"aal":"aal1"}', false);
+select pg_temp.ok(public.has_perm('reservations.read'), 'Sans MFA activée : fonctionnement inchangé');
+select pg_temp.ok((select enabled from public.mfa_status() where user_id = '00000000-0000-0000-0000-0000000000a2'), 'Administrateur : voit qui a activé la MFA');
+reset role;
+select set_config('request.jwt.claims', '', false);
+delete from auth.mfa_factors;
+
 \o
 \echo 'TOUS LES SCÉNARIOS SONT PASSÉS'

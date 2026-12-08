@@ -15,6 +15,7 @@ import Housekeeping from './pages/Housekeeping'
 import Maintenance from './pages/Maintenance'
 import Settings from './pages/Settings'
 import ComingSoon from './pages/ComingSoon'
+import MfaSettings, { MfaChallenge } from './pages/Mfa'
 import SetPassword from './pages/SetPassword'
 import Crm from './pages/Crm'
 import Events from './pages/Events'
@@ -37,11 +38,12 @@ function Guard({ item, children }: { item: NavItem; children: JSX.Element }) {
 }
 
 function AppRoutes() {
-  const { session, loading, roles, recovery, clearRecovery } = useAuth()
+  const { session, loading, roles, recovery, clearRecovery, mfaPending } = useAuth()
   const location = useLocation()
   if (loading) return <div className="p-8"><Loading /></div>
   if (!session) return <Login />
   if (recovery) return <SetPassword standalone onDone={clearRecovery} />
+  if (mfaPending) return <MfaChallenge />
   if (roles.length === 0) {
     return (
       <div className="mx-auto mt-24 max-w-md card p-6 text-sm">
@@ -73,6 +75,7 @@ function AppRoutes() {
       <Route path="imprimer/:kind/:id" element={<PrintDoc />} />
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
+        <Route path="securite" element={<MfaSettings />} />
         <Route path="mot-de-passe" element={<SetPassword onDone={() => history.back()} />} />
         {NAV.filter((n) => n.to !== '/').map((n) => (
           <Route key={n.to} path={n.to.slice(1)} element={<Guard item={n}>{pages[n.to] ?? <ComingSoon item={n} />}</Guard>} />

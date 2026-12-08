@@ -10,6 +10,7 @@ interface AuthState {
   establishment: Tables<'establishments'> | null
   loading: boolean
   recovery: boolean
+  mfaPending: boolean
   clearRecovery: () => void
   can: (perm: string) => boolean
   signOut: () => Promise<void>
@@ -29,13 +30,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [establishment, setEstablishment] = useState<Tables<'establishments'> | null>(null)
   const [loading, setLoading] = useState(true)
   const [recovery, setRecovery] = useState(INVITED)
+  const [mfaPending, setMfaPending] = useState(false)
 
   const load = useCallback(async (s: Session | null) => {
     setSession(s)
     if (!s) {
-      setProfile(null); setRoles([]); setPermissions(new Set()); setEstablishment(null); setLoading(false)
+      setProfile(null); setRoles([]); setPermissions(new Set()); setEstablishment(null); setMfaPending(false); setLoading(false)
       return
     }
+    // Double authentification activée mais code pas encore saisi : la base ne donne aucun droit tant que ce n'est pas fait
+    const aal = await supabase.auth.mfa.getAuthenticatorAssuranceLevel()
+    setMfaPending(aal.data?.currentLevel === 'aal1' && aal.data?.nextLevel === 'aal2')
     const [p, r, perms, est] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', s.user.id).maybeSingle(),
       supabase.from('user_roles').select('role').eq('user_id', s.user.id),
@@ -55,14 +60,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (event === 'PASSWORD_RECOVERY') setRecovery(true)
       // Différé : un appel à la base pendant ce rappel bloque la session (journal jamais écrit)
       if (event === 'SIGNED_IN') setTimeout(() => { void supabase.rpc('log_event', { p_action: 'LOGIN' }) }, 0)
-      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED' || event === 'PASSWORD_RECOVERY') void load(s)
+      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'MFA_CHALLENGE_VERIFIED' || event === 'USER_UPDATED' || event === 'PASSWORD_RECOVERY') void load(s)
       else setSession(s)
     })
     return () => sub.subscription.unsubscribe()
   }, [load])
 
   const value: AuthState = {
-    session, profile, roles, permissions, establishment, loading, recovery,
+    session, profile, roles, permissions, establishment, loading, recovery, mfaPending,
     clearRecovery: () => setRecovery(false),
     can: (perm) => permissions.has(perm),
     signOut: async () => {

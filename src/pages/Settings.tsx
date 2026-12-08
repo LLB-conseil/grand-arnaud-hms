@@ -565,14 +565,16 @@ function UsersSettings() {
   const { session } = useAuth()
   const me = session?.user.id
   const d = useData(async () => {
-    const [p, r] = await Promise.all([
+    const [p, r, m] = await Promise.all([
       supabase.from('profiles').select('id, full_name, email, active, created_at').order('full_name'),
       supabase.from('user_roles').select('user_id, role'),
+      supabase.rpc('mfa_status'),
     ])
+    const mfa = new Set(((m.data ?? []) as { user_id: string; enabled: boolean }[]).filter((x) => x.enabled).map((x) => x.user_id))
     let info: AuthInfo[] = []
     let infoError: string | null = null
     try { info = await adminUsers<AuthInfo[]>({ action: 'list' }) } catch (e) { infoError = (e as Error).message }
-    return { profiles: must(p), roles: must(r) as { user_id: string; role: string }[], info, infoError }
+    return { profiles: must(p), roles: must(r) as { user_id: string; role: string }[], info, infoError, mfa }
   }, [])
   const [err, setErr] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
@@ -622,7 +624,7 @@ function UsersSettings() {
       {d.loading && !d.data ? <Loading /> : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase tracking-wide text-nuit/55"><tr><th className="py-2">Personne</th><th>Rôles</th><th>Statut</th><th>Dernière connexion</th><th /></tr></thead>
+            <thead className="text-left text-xs uppercase tracking-wide text-nuit/55"><tr><th className="py-2">Personne</th><th>Rôles</th><th>Statut</th><th>Dernière connexion</th><th>Double auth.</th><th /></tr></thead>
             <tbody className="divide-y divide-beige-200">
               {d.data?.profiles.map((p) => {
                 const mine = d.data!.roles.filter((r) => r.user_id === p.id).map((r) => r.role)
@@ -646,6 +648,7 @@ function UsersSettings() {
                     </td>
                     <td className="whitespace-nowrap">{!p.active ? <Badge className="bg-rose-100 text-rose-900">Désactivé</Badge> : pending ? <Badge className="bg-amber-100 text-amber-900">Invitation envoyée</Badge> : <Badge className="bg-emerald-100 text-emerald-900">Actif</Badge>}</td>
                     <td className="whitespace-nowrap text-xs text-nuit/60">{fmt(info?.last_sign_in_at ?? null)}</td>
+                    <td className="text-xs">{d.data?.mfa.has(p.id) ? <span className="text-emerald-700">✓ activée</span> : <span className="text-nuit/45">non</span>}</td>
                     <td className="whitespace-nowrap text-right">
                       {p.active && p.email && <Button variant="ghost" busy={busy === p.email} onClick={() => void resend(p.email!)}>{pending ? 'Renvoyer l\'invitation' : 'Lien mot de passe'}</Button>}
                       {!self && <Button variant="ghost" className={p.active ? 'text-rose-700' : ''} busy={busy === p.id} onClick={() => void setActive(p.id, !p.active, p.full_name || p.email || '')}>{p.active ? 'Désactiver' : 'Réactiver'}</Button>}

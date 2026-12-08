@@ -78,6 +78,7 @@ export function Layout() {
         <div className="truncate font-medium text-ivoire">{profile?.full_name || profile?.email}</div>
         <div className="truncate">{roles.join(', ') || 'aucun rôle'}</div>
         <NavLink to="/mot-de-passe" onClick={() => setOpen(false)} className="mt-2 block text-ivoire/70 hover:text-ivoire">Changer mon mot de passe</NavLink>
+        <NavLink to="/securite" onClick={() => setOpen(false)} className="mt-2 block text-ivoire/70 hover:text-ivoire">Double authentification</NavLink>
         <button onClick={() => void signOut()} className="mt-2 flex items-center gap-2 text-ivoire/70 hover:text-ivoire">
           <LogOut size={14} /> Se déconnecter
         </button>
