@@ -57,6 +57,7 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
   // Client
   const [guestId, setGuestId] = useState<string | null>(null)
   const [version, setVersion] = useState<string | null>(null)
+  const [invoices, setInvoices] = useState<{ id: string; number: string | null; kind: string; status: string; total_ttc: number }[]>([])
   const [twins, setTwins] = useState<GuestLite[]>([])
   const [guestLabel, setGuestLabel] = useState('')
   const [newGuest, setNewGuest] = useState({ ...emptyGuest })
@@ -165,6 +166,8 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
       supabase.from('v_reservation_balance').select('*').eq('reservation_id', id).maybeSingle(),
       supabase.from('payments').select('*, payment_methods(name)').eq('reservation_id', id).order('received_on'),
     ])
+    const inv = await supabase.from('invoices').select('id, number, kind, status, total_ttc').eq('reservation_id', id).order('created_at')
+    setInvoices(inv.data ?? [])
     setBalance(b.data ?? null)
     setPayments((p.data ?? []) as typeof payments)
   }
@@ -243,6 +246,16 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
     setBusy(false)
     if (e) { setError(humanError(e)); return }
     setPay({ method: '', amount: '', reference: '' })
+    await loadMoney(reservationId)
+  }
+
+  // Facture du séjour : brouillon créé ici, vérifié puis émis dans « Devis et factures »
+  async function makeInvoice() {
+    if (!reservationId) return
+    setBusy(true); setError(null)
+    const { error: e } = await supabase.rpc('create_invoice_from_reservation', { p_res: reservationId })
+    setBusy(false)
+    if (e) { setError(humanError(e)); return }
     await loadMoney(reservationId)
   }
 
@@ -446,6 +459,24 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
               <Button variant="secondary" onClick={() => void addPayment()} busy={busy}>Ajouter</Button>
             </div>
           )}
+          <div className="mt-4 rounded-md bg-white p-3 text-sm">
+            <div className="mb-2 flex items-center justify-between"><span className="font-medium">Factures</span>
+              {can('billing.write') && invoices.filter((i) => i.kind === 'facture').length <= invoices.filter((i) => i.kind === 'avoir').length && (
+                <Button variant="secondary" busy={busy} onClick={() => void makeInvoice()}>Créer la facture du séjour</Button>
+              )}
+            </div>
+            {invoices.length === 0 ? <p className="text-nuit/50">Aucune facture pour ce séjour.</p> : (
+              <ul className="divide-y divide-beige-200">
+                {invoices.map((i) => (
+                  <li key={i.id} className="flex items-center justify-between py-1.5">
+                    <span>{i.kind === 'avoir' ? 'Avoir' : 'Facture'} {i.number ?? '(brouillon)'} · {fmtEur(i.total_ttc)}</span>
+                    <a className="text-xs text-or-dark underline" href={`/imprimer/facture/${i.id}`} target="_blank" rel="noreferrer">Voir / imprimer</a>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {invoices.some((i) => i.status === 'brouillon') && <p className="mt-1 text-xs text-nuit/55">Un brouillon se vérifie puis s'émet dans « Devis et factures » (numéro définitif).</p>}
+          </div>
           <p className="mt-2 text-xs text-nuit/50">Carte bancaire : seule la référence de transaction du prestataire est enregistrée, jamais le numéro de carte.</p>
         </section>
       )}
