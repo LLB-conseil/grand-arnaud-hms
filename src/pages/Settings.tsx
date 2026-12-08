@@ -442,6 +442,7 @@ const AUTOMATIONS: Record<string, { what: string; who: string; param?: [string, 
 }
 
 function AutomationSettings() {
+  const { can } = useAuth()
   const d = useData(async () => {
     const [st, logs, ai] = await Promise.all([
       supabase.from('automation_settings').select('*').order('code'),
@@ -493,7 +494,7 @@ function AutomationSettings() {
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase tracking-wide text-nuit/55"><tr><th className="py-2">Active</th><th>Alerte</th><th>Pour</th><th>Réglage</th></tr></thead>
             <tbody className="divide-y divide-beige-200">
-              {d.data.settings.filter((x) => x.code !== 'assistant_ia').map((x) => {
+              {d.data.settings.filter((x) => x.code !== 'assistant_ia' && x.code !== 'conservation_donnees').map((x) => {
                 const info = AUTOMATIONS[x.code]
                 const params = (x.params ?? {}) as Record<string, number>
                 return (
@@ -510,6 +511,8 @@ function AutomationSettings() {
           </table>
         )}
       </Card>
+
+      {can('gdpr.manage') && (() => { const r = d.data?.settings.find((x) => x.code === 'conservation_donnees'); return r ? <RetentionCard row={r} onPatch={(p) => void patch('conservation_donnees', p)} /> : null })()}
 
       <Card title="Journal">
         <div className="grid gap-5 lg:grid-cols-2">
@@ -669,6 +672,43 @@ function UsersSettings() {
           <p className="text-xs text-nuit/55">La personne reçoit un e-mail de Supabase avec un lien pour choisir son mot de passe. Pensez à vérifier ses courriers indésirables.</p>
         </div>
       </Modal>
+    </Card>
+  )
+}
+
+// RGPD – durées de conservation : repérage des fiches inactives, anonymisation sur décision humaine
+function RetentionCard({ row, onPatch }: { row: { enabled: boolean; params: unknown }; onPatch: (p: { enabled?: boolean; params?: Record<string, unknown> }) => void }) {
+  const params = (row.params ?? {}) as Record<string, number>
+  const list = useData(async () => must(await supabase.rpc('retention_candidates')) as { kind: string; id: string; name: string; last_activity: string }[], [row.params])
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  async function run() {
+    if (!confirm(`Anonymiser définitivement ${list.data?.length ?? 0} fiche(s) ? Les noms, coordonnées et notes seront effacés ; les factures restent conservées. Cette action est irréversible.`)) return
+    setBusy(true); setMsg(null)
+    const { data, error } = await supabase.rpc('anonymize_expired')
+    setBusy(false)
+    setMsg(error ? humanError(error) : `${data ?? 0} fiche(s) anonymisée(s).`)
+    void list.reload()
+  }
+  const num = (k: string, label: string) => (
+    <label className="flex items-center gap-1.5">{label}
+      <input className="input w-16 py-1" type="number" min={1} max={10} defaultValue={params[k] ?? 3}
+        onBlur={(e) => { const v = Number(e.target.value); if (v >= 1 && v !== params[k]) onPatch({ params: { ...params, [k]: v } }) }} /> ans</label>
+  )
+  return (
+    <Card title="Conservation des données (RGPD)" actions={list.data && list.data.length > 0 ? <Button variant="danger" busy={busy} onClick={() => void run()}>Anonymiser ({list.data.length})</Button> : undefined}>
+      <div className="space-y-3 text-sm">
+        <label className="flex items-center gap-2"><input type="checkbox" checked={row.enabled} onChange={(e) => onPatch({ enabled: e.target.checked })} /> Alerte chaque lundi quand des fiches dépassent la durée</label>
+        <div className="flex flex-wrap gap-4">{num('clients_annees', 'Clients : après')}{num('prospects_annees', 'Contacts et prospects : après')}</div>
+        <p className="text-xs text-nuit/60">Durée comptée depuis le dernier séjour ou le dernier échange. 3 ans est la durée usuelle recommandée par la CNIL ; à valider par le responsable. Rien n'est effacé sans clic sur « Anonymiser ». Les factures restent conservées 10 ans (obligation comptable).</p>
+        <ErrorBox message={list.error} />
+        {msg && <div className="rounded bg-emerald-50 p-2 text-emerald-900">{msg}</div>}
+        {list.data && (list.data.length === 0 ? <p className="text-nuit/55">Aucune fiche ne dépasse la durée de conservation.</p> : (
+          <ul className="max-h-60 divide-y divide-beige-200 overflow-auto">
+            {list.data.map((c) => <li key={c.id} className="flex justify-between py-1.5"><span>{c.name || '(sans nom)'} <span className="text-xs text-nuit/55">· {c.kind}</span></span><span className="text-xs text-nuit/55">dernière activité {new Date(c.last_activity).toLocaleDateString('fr-FR')}</span></li>)}
+          </ul>
+        ))}
+      </div>
     </Card>
   )
 }

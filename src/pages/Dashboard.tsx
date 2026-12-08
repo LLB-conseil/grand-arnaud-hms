@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { humanError } from '../lib/errors'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
@@ -6,7 +7,7 @@ import { must, useData } from '../lib/useData'
 import { addDays, fmtDate, fmtDayLong, fmtEur, fmtPct, todayISO } from '../lib/format'
 import { HK_STATUS, RESERVATION_STATUS } from '../lib/labels'
 import { guestName, roomLabel } from '../lib/refdata'
-import { Badge, Card, Empty, ErrorBox, Loading, PageHeader, Stat } from '../components/ui'
+import { Badge, Button, Card, Empty, ErrorBox, Loading, PageHeader, Stat } from '../components/ui'
 import ReservationForm from '../components/ReservationForm'
 
 type Period = 'jour' | 'semaine' | 'mois'
@@ -21,12 +22,28 @@ function periodRange(p: Period, today: string): [string, string] {
 
 export default function Dashboard() {
   const { can, establishment, profile } = useAuth()
+  const [actErr, setActErr] = useState<string | null>(null)
+  const [acting, setActing] = useState<string | null>(null)
+  // Check-in / check-out en un clic (la base vérifie la suite, crée la tâche de ménage au départ)
+  async function move(id: string, to: 'en_sejour' | 'terminee', who: string) {
+    setActErr(null)
+    if (to === 'terminee') {
+      const { data: b } = await supabase.from('v_reservation_balance').select('balance').eq('reservation_id', id).maybeSingle()
+      const due = Number(b?.balance ?? 0)
+      if (due > 0.009 && !confirm(`Il reste ${fmtEur(due)} à payer pour ${who}. Faire le check-out quand même ?`)) return
+    }
+    setActing(id)
+    const { error } = await supabase.from('reservations').update({ status: to }).eq('id', id)
+    setActing(null)
+    if (error) setActErr(humanError(error)); else void d.reload()
+  }
   const navigate = useNavigate()
   const [period, setPeriod] = useState<Period>('jour')
   const [openId, setOpenId] = useState<string | null>(null)
   const today = todayISO()
   const [from, to] = periodRange(period, today)
   const canRes = can('reservations.read')
+  const canWrite = can('reservations.write')
 
   const d = useData(async () => {
     const rooms = must(await supabase.from('rooms').select('id, name, number, sellable').eq('active', true).order('sort_order'))
@@ -80,6 +97,7 @@ export default function Dashboard() {
           </div>
         )} />
       <ErrorBox message={d.error} />
+      <ErrorBox message={actErr} />
       {d.loading && !x ? <Loading /> : x && (
         <div className="space-y-6">
           {canRes && (
@@ -112,8 +130,8 @@ export default function Dashboard() {
                 {x.arrivals.length === 0 ? <Empty>Aucune arrivée.</Empty> : (
                   <ul className="divide-y divide-beige-200 text-sm">
                     {x.arrivals.map((r) => (
-                      <li key={r.id}>
-                        <button className="flex w-full items-center justify-between gap-2 py-2 text-left hover:text-or-dark" onClick={() => setOpenId(r.id)}>
+                      <li key={r.id} className="flex items-center gap-2">
+                        <button className="flex min-w-0 flex-1 items-center justify-between gap-2 py-2 text-left hover:text-or-dark" onClick={() => setOpenId(r.id)}>
                           <span>
                             <span className="font-medium">{guestName(r.guests)}</span>
                             <span className="text-nuit/55"> · {r.reservation_rooms?.[0]?.rooms ? roomLabel(r.reservation_rooms[0].rooms) : 'suite non attribuée'}</span>
@@ -123,6 +141,9 @@ export default function Dashboard() {
                           </span>
                           <Badge className={RESERVATION_STATUS[r.status].badge}>{RESERVATION_STATUS[r.status].label}</Badge>
                         </button>
+                        {canWrite && ['confirmee', 'option'].includes(r.status) && r.arrival_date <= today && r.reservation_rooms?.[0]?.rooms && (
+                          <Button variant="secondary" busy={acting === r.id} onClick={() => void move(r.id, 'en_sejour', guestName(r.guests))}>Check-in</Button>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -134,8 +155,8 @@ export default function Dashboard() {
                 {x.departures.length === 0 ? <Empty>Aucun départ.</Empty> : (
                   <ul className="divide-y divide-beige-200 text-sm">
                     {x.departures.map((r) => (
-                      <li key={r.id}>
-                        <button className="flex w-full items-center justify-between gap-2 py-2 text-left hover:text-or-dark" onClick={() => setOpenId(r.id)}>
+                      <li key={r.id} className="flex items-center gap-2">
+                        <button className="flex min-w-0 flex-1 items-center justify-between gap-2 py-2 text-left hover:text-or-dark" onClick={() => setOpenId(r.id)}>
                           <span>
                             <span className="font-medium">{guestName(r.guests)}</span>
                             <span className="text-nuit/55"> · {r.reservation_rooms?.[0]?.rooms ? roomLabel(r.reservation_rooms[0].rooms) : '—'}</span>
@@ -143,6 +164,9 @@ export default function Dashboard() {
                           </span>
                           <Badge className={RESERVATION_STATUS[r.status].badge}>{RESERVATION_STATUS[r.status].label}</Badge>
                         </button>
+                        {canWrite && r.status === 'en_sejour' && r.departure_date <= today && (
+                          <Button variant="secondary" busy={acting === r.id} onClick={() => void move(r.id, 'terminee', guestName(r.guests))}>Check-out</Button>
+                        )}
                       </li>
                     ))}
                   </ul>

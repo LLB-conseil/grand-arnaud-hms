@@ -748,6 +748,7 @@ export type Database = {
           partner_last_name: string | null
           phone: string | null
           postal_code: string | null
+          processing_restricted: boolean
           source: string | null
           updated_at: string
         }
@@ -771,6 +772,7 @@ export type Database = {
           partner_last_name?: string | null
           phone?: string | null
           postal_code?: string | null
+          processing_restricted?: boolean
           source?: string | null
           updated_at?: string
         }
@@ -793,6 +795,7 @@ export type Database = {
           partner_last_name?: string | null
           phone?: string | null
           postal_code?: string | null
+          processing_restricted?: boolean
           source?: string | null
           updated_at?: string
         }
@@ -838,6 +841,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "guests"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contacts_guest_id_fkey"
+            columns: ["guest_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["guest_id"]
           },
         ]
       }
@@ -1885,6 +1895,13 @@ export type Database = {
             referencedRelation: "v_reservation_balance"
             referencedColumns: ["reservation_id"]
           },
+          {
+            foreignKeyName: "external_bookings_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["reservation_id"]
+          },
         ]
       }
       financial_entries: {
@@ -2119,6 +2136,13 @@ export type Database = {
             referencedRelation: "guests"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "guest_internal_notes_guest_id_fkey"
+            columns: ["guest_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["guest_id"]
+          },
         ]
       }
       guest_preferences: {
@@ -2152,6 +2176,13 @@ export type Database = {
             referencedRelation: "guests"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "guest_preferences_guest_id_fkey"
+            columns: ["guest_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["guest_id"]
+          },
         ]
       }
       guests: {
@@ -2172,6 +2203,7 @@ export type Database = {
           marketing_consent_at: string | null
           phone: string | null
           postal_code: string | null
+          processing_restricted: boolean
           updated_at: string
         }
         ComputedFields: never
@@ -2192,6 +2224,7 @@ export type Database = {
           marketing_consent_at?: string | null
           phone?: string | null
           postal_code?: string | null
+          processing_restricted?: boolean
           updated_at?: string
         }
         Update: {
@@ -2211,6 +2244,7 @@ export type Database = {
           marketing_consent_at?: string | null
           phone?: string | null
           postal_code?: string | null
+          processing_restricted?: boolean
           updated_at?: string
         }
         Relationships: [
@@ -2400,6 +2434,13 @@ export type Database = {
             referencedRelation: "v_reservation_balance"
             referencedColumns: ["reservation_id"]
           },
+          {
+            foreignKeyName: "housekeeping_tasks_source_reservation_id_fkey"
+            columns: ["source_reservation_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["reservation_id"]
+          },
         ]
       }
       interactions: {
@@ -2491,6 +2532,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "interactions_guest_id_fkey"
+            columns: ["guest_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["guest_id"]
+          },
+          {
             foreignKeyName: "interactions_lead_fk"
             columns: ["lead_id"]
             isOneToOne: false
@@ -2506,6 +2554,7 @@ export type Database = {
           invoice_id: string
           label: string
           line_ht: number | null
+          line_ttc: number | null
           nature: Database["public"]["Enums"]["revenue_nature"]
           quantity: number
           service_date: string | null
@@ -2521,6 +2570,7 @@ export type Database = {
           invoice_id: string
           label: string
           line_ht?: never
+          line_ttc?: number | null
           nature: Database["public"]["Enums"]["revenue_nature"]
           quantity?: number
           service_date?: string | null
@@ -2535,6 +2585,7 @@ export type Database = {
           invoice_id?: string
           label?: string
           line_ht?: never
+          line_ttc?: number | null
           nature?: Database["public"]["Enums"]["revenue_nature"]
           quantity?: number
           service_date?: string | null
@@ -2767,6 +2818,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "invoices_guest_id_fkey"
+            columns: ["guest_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["guest_id"]
+          },
+          {
             foreignKeyName: "invoices_issued_by_fkey"
             columns: ["issued_by"]
             isOneToOne: false
@@ -2792,6 +2850,13 @@ export type Database = {
             columns: ["reservation_id"]
             isOneToOne: false
             referencedRelation: "v_reservation_balance"
+            referencedColumns: ["reservation_id"]
+          },
+          {
+            foreignKeyName: "invoices_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
             referencedColumns: ["reservation_id"]
           },
         ]
@@ -3465,6 +3530,13 @@ export type Database = {
             referencedColumns: ["reservation_id"]
           },
           {
+            foreignKeyName: "payment_schedules_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["reservation_id"]
+          },
+          {
             foreignKeyName: "ps_invoice_fk"
             columns: ["invoice_id"]
             isOneToOne: false
@@ -3625,6 +3697,13 @@ export type Database = {
             columns: ["reservation_id"]
             isOneToOne: false
             referencedRelation: "v_reservation_balance"
+            referencedColumns: ["reservation_id"]
+          },
+          {
+            foreignKeyName: "payments_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
             referencedColumns: ["reservation_id"]
           },
           {
@@ -4269,6 +4348,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "quotes_guest_id_fkey"
+            columns: ["guest_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["guest_id"]
+          },
+          {
             foreignKeyName: "quotes_lead_id_fkey"
             columns: ["lead_id"]
             isOneToOne: false
@@ -4515,6 +4601,13 @@ export type Database = {
             referencedRelation: "v_reservation_balance"
             referencedColumns: ["reservation_id"]
           },
+          {
+            foreignKeyName: "reservation_charges_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["reservation_id"]
+          },
         ]
       }
       reservation_room_nights: {
@@ -4547,6 +4640,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "reservation_rooms"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reservation_room_nights_reservation_room_id_fkey"
+            columns: ["reservation_room_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["reservation_room_id"]
           },
         ]
       }
@@ -4607,6 +4707,13 @@ export type Database = {
             columns: ["reservation_id"]
             isOneToOne: false
             referencedRelation: "v_reservation_balance"
+            referencedColumns: ["reservation_id"]
+          },
+          {
+            foreignKeyName: "reservation_rooms_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
             referencedColumns: ["reservation_id"]
           },
           {
@@ -4753,6 +4860,13 @@ export type Database = {
             referencedColumns: ["reservation_id"]
           },
           {
+            foreignKeyName: "reservations_duplicated_from_fkey"
+            columns: ["duplicated_from"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["reservation_id"]
+          },
+          {
             foreignKeyName: "reservations_establishment_id_fkey"
             columns: ["establishment_id"]
             isOneToOne: false
@@ -4793,6 +4907,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "guests"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reservations_guest_id_fkey"
+            columns: ["guest_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["guest_id"]
           },
           {
             foreignKeyName: "reservations_rate_plan_id_fkey"
@@ -4957,6 +5078,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "reservation_rooms"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "room_allocations_reservation_room_id_fkey"
+            columns: ["reservation_room_id"]
+            isOneToOne: true
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["reservation_room_id"]
           },
           {
             foreignKeyName: "room_allocations_room_id_fkey"
@@ -6130,6 +6258,46 @@ export type Database = {
           },
         ]
       }
+      v_rooming_list: {
+        Row: {
+          adults: number | null
+          arrival_date: string | null
+          children: number | null
+          departure_date: string | null
+          eta: string | null
+          first_name: string | null
+          group_id: string | null
+          guest_id: string | null
+          last_name: string | null
+          nightly_rate_ttc: number | null
+          number: string | null
+          occupant_name: string | null
+          reservation_id: string | null
+          reservation_room_id: string | null
+          room_id: string | null
+          room_name: string | null
+          room_number: string | null
+          special_requests: string | null
+          status: Database["public"]["Enums"]["reservation_status"] | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "reservation_rooms_room_id_fkey"
+            columns: ["room_id"]
+            isOneToOne: false
+            referencedRelation: "rooms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reservations_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "groups"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       accept_quote: {
@@ -6138,6 +6306,16 @@ export type Database = {
           p_signature_provider?: string
           p_signature_ref?: string
         }
+        Returns: undefined
+      }
+      ai_available: { Args: Record<PropertyKey, never>; Returns: boolean }
+      anonymize_contact: {
+        Args: { p_contact: string; p_reason: string }
+        Returns: undefined
+      }
+      anonymize_expired: { Args: Record<PropertyKey, never>; Returns: number }
+      anonymize_guest: {
+        Args: { p_guest: string; p_reason: string }
         Returns: undefined
       }
       automation_enabled: {
@@ -6182,6 +6360,12 @@ export type Database = {
         }
         Returns: undefined
       }
+      duplicate_reservation: {
+        Args: { p_arrival?: string; p_departure?: string; p_id: string }
+        Returns: string
+      }
+      export_contact_data: { Args: { p_contact: string }; Returns: Json }
+      export_guest_data: { Args: { p_guest: string }; Returns: Json }
       generate_event_tasks: { Args: { p_event: string }; Returns: number }
       generate_function_sheet: { Args: { p_event: string }; Returns: number }
       generate_pricing_recommendations: {
@@ -6214,6 +6398,7 @@ export type Database = {
         }[]
       }
       issue_invoice: { Args: { p_invoice: string }; Returns: string }
+      jsonb_redact: { Args: { j: Json; p_keys: string[] }; Returns: Json }
       kpi_period: {
         Args: { p_establishment: string; p_from: string; p_to: string }
         Returns: Json
@@ -6229,6 +6414,7 @@ export type Database = {
       }
       mark_quote_sent: { Args: { p_quote: string }; Returns: string }
       my_permissions: { Args: Record<PropertyKey, never>; Returns: string[] }
+      my_profile_active: { Args: Record<PropertyKey, never>; Returns: boolean }
       next_document_number: {
         Args: { p_date?: string; p_establishment: string; p_series: string }
         Returns: string
@@ -6250,9 +6436,31 @@ export type Database = {
       purge_audit_logs: { Args: { p_before: string }; Returns: number }
       recompute_invoice: { Args: { p_inv: string }; Returns: undefined }
       recompute_quote: { Args: { p_quote: string }; Returns: undefined }
+      redact_audit: {
+        Args: {
+          p_fk: string
+          p_keys: string[]
+          p_person: string
+          p_tables: string[]
+        }
+        Returns: undefined
+      }
       reservation_holds_inventory: {
         Args: { s: Database["public"]["Enums"]["reservation_status"] }
         Returns: boolean
+      }
+      retention_candidates: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string
+          kind: string
+          last_activity: string
+          name: string
+        }[]
+      }
+      retention_weekly_check: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
       }
       revise_quote: { Args: { p_quote: string }; Returns: string }
       room_capacity: {
@@ -6267,7 +6475,9 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      run_automations_now: { Args: Record<PropertyKey, never>; Returns: Json }
       run_daily_automations: { Args: { p_est: string }; Returns: Json }
+      save_reservation: { Args: { p: Json }; Returns: string }
       spread_budget: {
         Args: { p_budget: string; p_weights?: number[] }
         Returns: undefined

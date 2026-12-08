@@ -8,7 +8,7 @@ import { INVOICE_KIND, SPACE_USAGE, contactName, fmtDateTime } from '../lib/even
 import { guestName } from '../lib/refdata'
 import { ErrorBox, Loading } from '../components/ui'
 
-type Line = { label: string; section?: string | null; quantity: number; unit_price_ht: number; discount_pct: number; vat_rate: number; line_ht: number | null; service_date?: string | null }
+type Line = { label: string; section?: string | null; quantity: number; unit_price_ht: number; discount_pct: number; vat_rate: number; line_ht: number | null; line_ttc?: number | null; service_date?: string | null }
 type Party = Record<string, string | null | undefined>
 
 /** Documents imprimables (Imprimer → Enregistrer au format PDF dans le navigateur). */
@@ -123,23 +123,26 @@ function CustomerBlock({ p }: { p: Party }) {
 }
 
 function Lines({ items }: { items: Line[] }) {
+  // Prix exprimés TTC (hébergement, extras) : affichage TTC, la TVA par taux figure dans le récapitulatif
+  const ttc = items.length > 0 && items.every((i) => i.line_ttc != null)
   const sections = Array.from(new Set(items.map((i) => i.section ?? '')))
   return (
     <table className="mb-4 w-full border-collapse">
       <thead><tr className="border-b border-nuit text-left text-[11px] uppercase tracking-wide">
-        <th className="py-1.5">Désignation</th><th className="py-1.5 text-right">Qté</th><th className="py-1.5 text-right">PU HT</th><th className="py-1.5 text-right">Remise</th><th className="py-1.5 text-right">TVA</th><th className="py-1.5 text-right">Total HT</th>
+        <th className="py-1.5">Désignation</th><th className="py-1.5 text-right">Qté</th><th className="py-1.5 text-right">{ttc ? 'PU TTC' : 'PU HT'}</th>
+        {!ttc && <th className="py-1.5 text-right">Remise</th>}<th className="py-1.5 text-right">TVA</th><th className="py-1.5 text-right">{ttc ? 'Total TTC' : 'Total HT'}</th>
       </tr></thead>
       {sections.map((s) => (
         <tbody key={s}>
-          {s && <tr><td colSpan={6} className="pt-3 font-semibold uppercase tracking-wide text-or-dark">{s}</td></tr>}
+          {s && <tr><td colSpan={ttc ? 5 : 6} className="pt-3 font-semibold uppercase tracking-wide text-or-dark">{s}</td></tr>}
           {items.filter((i) => (i.section ?? '') === s).map((i, k) => (
             <tr key={k} className="border-b border-beige-200 align-top">
-              <td className="py-1.5 pr-2">{i.label}{i.service_date && <span className="text-nuit/55"> · {fmtDate(i.service_date)}</span>}</td>
+              <td className="py-1.5 pr-2">{i.label}{i.service_date && !ttc && <span className="text-nuit/55"> · {fmtDate(i.service_date)}</span>}</td>
               <td className="py-1.5 text-right">{Number(i.quantity).toLocaleString('fr-FR')}</td>
-              <td className="py-1.5 text-right">{fmtEur(i.unit_price_ht)}</td>
-              <td className="py-1.5 text-right">{Number(i.discount_pct) ? `${Number(i.discount_pct)} %` : ''}</td>
+              <td className="py-1.5 text-right">{ttc ? fmtEur(Number(i.line_ttc) / Number(i.quantity || 1)) : fmtEur(i.unit_price_ht)}</td>
+              {!ttc && <td className="py-1.5 text-right">{Number(i.discount_pct) ? `${Number(i.discount_pct)} %` : ''}</td>}
               <td className="py-1.5 text-right">{Number(i.vat_rate)} %</td>
-              <td className="py-1.5 text-right">{fmtEur(i.line_ht)}</td>
+              <td className="py-1.5 text-right">{fmtEur(ttc ? i.line_ttc : i.line_ht)}</td>
             </tr>
           ))}
         </tbody>

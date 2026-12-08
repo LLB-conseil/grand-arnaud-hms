@@ -12,7 +12,7 @@ import { Badge, Button, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader
 import ReservationForm from '../components/ReservationForm'
 
 type Guest = Tables<'guests'>
-const blank = { first_name: '', last_name: '', email: '', phone: '', address_line: '', postal_code: '', city: '', country: '', language: 'fr', marketing_consent: false }
+const blank = { first_name: '', last_name: '', email: '', phone: '', address_line: '', postal_code: '', city: '', country: '', language: 'fr', marketing_consent: false, processing_restricted: false }
 
 export default function Guests() {
   const { can, establishment } = useAuth()
@@ -92,7 +92,7 @@ export default function Guests() {
                   <div><dt className="label">Téléphone</dt><dd>{x.guest.phone ?? '—'}</dd></div>
                   <div className="col-span-2"><dt className="label">Adresse</dt><dd>{[x.guest.address_line, x.guest.postal_code, x.guest.city, x.guest.country].filter(Boolean).join(', ') || '—'}</dd></div>
                   <div><dt className="label">Séjours effectués</dt><dd>{stays.length} · {stays.reduce((s, r) => s + (r.nights ?? 0), 0)} nuits</dd></div>
-                  <div><dt className="label">Accord marketing</dt><dd>{x.guest.marketing_consent ? 'Oui' : 'Non'}</dd></div>
+                  <div><dt className="label">Accord marketing</dt><dd>{x.guest.marketing_consent ? 'Oui' : 'Non'}{x.guest.processing_restricted && <span className="ml-2 text-amber-700">· traitement limité (RGPD)</span>}</dd></div>
                 </dl>
               </Card>
 
@@ -185,7 +185,7 @@ function GuestEditor({ open, guest, establishmentId, onClose, onSaved }:
       setF(guest ? {
         first_name: guest.first_name ?? '', last_name: guest.last_name, email: guest.email ?? '', phone: guest.phone ?? '',
         address_line: guest.address_line ?? '', postal_code: guest.postal_code ?? '', city: guest.city ?? '', country: guest.country ?? '',
-        language: guest.language ?? 'fr', marketing_consent: guest.marketing_consent,
+        language: guest.language ?? 'fr', marketing_consent: guest.marketing_consent, processing_restricted: !!guest.processing_restricted,
       } : blank)
     }
   }
@@ -226,6 +226,9 @@ function GuestEditor({ open, guest, establishmentId, onClose, onSaved }:
         <label className="flex items-center gap-2 text-sm sm:col-span-2">
           <input type="checkbox" checked={f.marketing_consent} onChange={(e) => setF({ ...f, marketing_consent: e.target.checked })} />
           Le client accepte de recevoir des communications commerciales
+        </label>
+        <label className="flex items-center gap-2 text-sm sm:col-span-2" title="RGPD : le client a demandé que ses données ne servent plus qu'à son séjour (aucun envoi commercial, pas de profilage).">
+          <input type="checkbox" checked={f.processing_restricted} onChange={(e) => setF({ ...f, processing_restricted: e.target.checked, marketing_consent: e.target.checked ? false : f.marketing_consent })} /> Traitement limité à la demande du client (RGPD)
         </label>
       </div>
     </Modal>

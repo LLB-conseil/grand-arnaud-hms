@@ -333,7 +333,7 @@ function ContactEditor({ open, contact, establishmentId, canWrite, onClose, onSa
     category: (contact?.category ?? 'prospect_mariage') as Enums<'contact_category'>, first_name: contact?.first_name ?? '', last_name: contact?.last_name ?? '',
     partner_first_name: contact?.partner_first_name ?? '', partner_last_name: contact?.partner_last_name ?? '', job_title: contact?.job_title ?? '',
     email: contact?.email ?? '', phone: contact?.phone ?? '', address_line: contact?.address_line ?? '', postal_code: contact?.postal_code ?? '',
-    city: contact?.city ?? '', source: contact?.source ?? '', company_id: contact?.company_id ?? '', new_company: '', marketing_consent: contact?.marketing_consent ?? false,
+    city: contact?.city ?? '', source: contact?.source ?? '', company_id: contact?.company_id ?? '', new_company: '', marketing_consent: contact?.marketing_consent ?? false, processing_restricted: !!contact?.processing_restricted,
   })
   const [f, setF] = useState(init)
   const [k, setK] = useState('')
@@ -356,7 +356,7 @@ function ContactEditor({ open, contact, establishmentId, canWrite, onClose, onSa
       category: f.category, first_name: f.first_name || null, last_name: f.last_name.trim(), partner_first_name: f.partner_first_name || null,
       partner_last_name: f.partner_last_name || null, job_title: f.job_title || null, email: f.email || null, phone: f.phone || null,
       address_line: f.address_line || null, postal_code: f.postal_code || null, city: f.city || null, source: f.source || null,
-      company_id: companyId, marketing_consent: f.marketing_consent,
+      company_id: companyId, marketing_consent: f.marketing_consent, processing_restricted: f.processing_restricted,
     }
     const res = contact ? await supabase.from('contacts').update(row).eq('id', contact.id) : await supabase.from('contacts').insert({ ...row, establishment_id: establishmentId })
     setBusy(false)
@@ -393,6 +393,9 @@ function ContactEditor({ open, contact, establishmentId, canWrite, onClose, onSa
         </div>
         <label className="flex items-center gap-2 text-sm sm:col-span-3">
           <input type="checkbox" checked={f.marketing_consent} onChange={(e) => setF({ ...f, marketing_consent: e.target.checked })} /> Accepte de recevoir des communications commerciales
+        </label>
+        <label className="flex items-center gap-2 text-sm sm:col-span-3">
+          <input type="checkbox" checked={f.processing_restricted} onChange={(e) => setF({ ...f, processing_restricted: e.target.checked, marketing_consent: e.target.checked ? false : f.marketing_consent })} /> Traitement limité à la demande de la personne (RGPD)
         </label>
       </fieldset>
     </Modal>

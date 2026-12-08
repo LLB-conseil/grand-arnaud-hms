@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NotificationBell } from './Notifications'
 import { ErrorBoundary } from './ErrorBoundary'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
@@ -36,6 +36,16 @@ export const NAV: NavItem[] = [
 
 export function Layout() {
   const { profile, roles, can, signOut, establishment } = useAuth()
+  // Déconnexion automatique après 30 minutes sans activité (poste partagé à la réception)
+  useEffect(() => {
+    const LIMIT = 30 * 60 * 1000
+    let last = Date.now()
+    const bump = () => { last = Date.now() }
+    const evts = ['mousedown', 'keydown', 'touchstart', 'scroll'] as const
+    evts.forEach((e) => window.addEventListener(e, bump, { passive: true }))
+    const t = setInterval(() => { if (Date.now() - last > LIMIT) { clearInterval(t); void signOut() } }, 30000)
+    return () => { clearInterval(t); evts.forEach((e) => window.removeEventListener(e, bump)) }
+  }, [signOut])
   const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
   const items = NAV.filter((n) => canSee(n, can) || (n.to === '/' && roles.length > 0))

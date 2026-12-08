@@ -423,5 +423,51 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
 select pg_temp.ok((select count(*) = 0 from public.rooms), 'Compte désactivé : plus aucun accès');
 reset role;
 
+-- ---------------------------------------------------------------------
+-- Audit du 08/12 : facture TTC exacte, avoir, trop-perçu, version, conservation
+-- ---------------------------------------------------------------------
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+create temp table t_audit as select public.save_reservation(jsonb_build_object('establishment_id', (select est from ctx),
+  'channel_id', (select id from public.reservation_channels where code = 'direct'), 'status', 'confirmee',
+  'arrival_date', current_date + 600, 'departure_date', current_date + 603, 'room_type_id', (select id from public.room_types where code = 'TEST'),
+  'room_id', (select id from public.rooms where number = '1' limit 1), 'nightly_rate_ttc', 250, 'guest', jsonb_build_object('last_name', 'Arrondi'))) as res;
+create temp table t_audit_inv as select public.create_invoice_from_reservation((select res from t_audit)) as id;
+select pg_temp.ok((select total_ttc = 750.00 from public.invoices where id = (select id from t_audit_inv)), 'Facture 3 nuits à 250 € TTC = 750,00 € exactement');
+select pg_temp.ok((select count(*) = 1 from public.invoice_items where invoice_id = (select id from t_audit_inv)), 'Une ligne par période au même tarif');
+select pg_temp.ok((select total_ht + total_vat = total_ttc and total_ht = 681.82 from public.invoices where id = (select id from t_audit_inv)), 'HT + TVA = TTC (681,82 + 68,18)');
+select public.issue_invoice((select id from t_audit_inv));
+insert into public.payments (establishment_id, invoice_id, method_id, amount)
+select est, (select id from t_audit_inv), (select id from public.payment_methods where active limit 1), 300 from ctx;
+select pg_temp.fails(format($f$insert into public.payments (establishment_id, invoice_id, method_id, amount) values (%L, %L, %L, 5000)$f$,
+  (select est from ctx), (select id from t_audit_inv), (select id from public.payment_methods where active limit 1)), 'reste à payer', 'Paiement supérieur au solde refusé');
+insert into public.payments (establishment_id, invoice_id, method_id, amount)
+select est, (select id from t_audit_inv), (select id from public.payment_methods where active limit 1), 450 from ctx;
+select pg_temp.ok((select payment_status = 'payee' from public.v_invoice_balance where invoice_id = (select id from t_audit_inv)), 'Solde exact accepté : facture payée');
+insert into public.payments (establishment_id, invoice_id, method_id, amount)
+select est, (select id from t_audit_inv), (select id from public.payment_methods where active limit 1), -50 from ctx;
+select pg_temp.ok(true, 'Remboursement (montant négatif) accepté');
+create temp table t_audit_av as select public.create_credit_note((select id from t_audit_inv), 'test') as id;
+select pg_temp.ok((select total_ttc = -750.00 from public.invoices where id = (select id from t_audit_av)), 'Avoir = -750,00 € exactement');
+select pg_temp.fails(format($f$select public.save_reservation(jsonb_build_object('id', %L, 'expected_updated_at', '2000-01-01T00:00:00Z', 'establishment_id', %L,
+  'guest_id', (select guest_id from public.reservations where id = %L), 'channel_id', (select channel_id from public.reservations where id = %L),
+  'status', 'confirmee', 'arrival_date', current_date + 600, 'departure_date', current_date + 603,
+  'room_type_id', (select id from public.room_types where code = 'TEST'), 'nightly_rate_ttc', 250))$f$,
+  (select res from t_audit), (select est from ctx), (select res from t_audit), (select res from t_audit)), 'modifiée par une autre personne', 'Modification concurrente détectée');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');
+select pg_temp.ok((select count(*) >= 0 from public.retention_candidates()), 'Conservation : liste des fiches à anonymiser accessible à la direction');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select pg_temp.fails($$select * from public.retention_candidates()$$, 'roit', 'Conservation : refusée au ménage');
+reset role;
+update public.guests set updated_at = now() - interval '5 years', created_at = now() - interval '5 years' where last_name = 'Paul' or id = '10000000-0000-0000-0000-0000000000ff';
+insert into public.guests (id, establishment_id, last_name, created_at, updated_at) select '10000000-0000-0000-0000-0000000000ee', est, 'Ancien client', now() - interval '5 years', now() - interval '5 years' from ctx;
+alter table public.guests disable trigger trg_guests_touch;
+update public.guests set updated_at = now() - interval '5 years' where id = '10000000-0000-0000-0000-0000000000ee';
+alter table public.guests enable trigger trg_guests_touch;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');
+select pg_temp.ok((select count(*) = 1 from public.retention_candidates() where id = '10000000-0000-0000-0000-0000000000ee'), 'Conservation : client inactif depuis 5 ans repéré');
+select pg_temp.ok(public.anonymize_expired() >= 1, 'Conservation : anonymisation en lot');
+reset role;
+select pg_temp.ok((select anonymized_at is not null from public.guests where id = '10000000-0000-0000-0000-0000000000ee'), 'Conservation : fiche anonymisée');
+
 \o
 \echo 'TOUS LES SCÉNARIOS SONT PASSÉS'

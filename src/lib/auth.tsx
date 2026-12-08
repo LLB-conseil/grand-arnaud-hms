@@ -53,7 +53,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     supabase.auth.getSession().then(({ data }) => load(data.session))
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === 'PASSWORD_RECOVERY') setRecovery(true)
-      if (event === 'SIGNED_IN') void supabase.rpc('log_event', { p_action: 'LOGIN' })
+      // Différé : un appel à la base pendant ce rappel bloque la session (journal jamais écrit)
+      if (event === 'SIGNED_IN') setTimeout(() => { void supabase.rpc('log_event', { p_action: 'LOGIN' }) }, 0)
       if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED' || event === 'PASSWORD_RECOVERY') void load(s)
       else setSession(s)
     })

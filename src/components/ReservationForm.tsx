@@ -56,6 +56,8 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
 
   // Client
   const [guestId, setGuestId] = useState<string | null>(null)
+  const [version, setVersion] = useState<string | null>(null)
+  const [twins, setTwins] = useState<GuestLite[]>([])
   const [guestLabel, setGuestLabel] = useState('')
   const [newGuest, setNewGuest] = useState({ ...emptyGuest })
   const [search, setSearch] = useState('')
@@ -82,7 +84,7 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
       setAdults(2); setChildren(0); setRoomId(preset?.roomId ?? ''); setRrId(null)
       setRatePlanId(''); setRate(''); setDeposit('0'); setPurpose('loisir'); setRequests(''); setCancelPolicy('')
       setEta(''); setEtd(''); setExternalRef(''); setOptionUntil('')
-      setGuestId(null); setGuestLabel(''); setNewGuest({ ...emptyGuest })
+      setGuestId(null); setGuestLabel(''); setNewGuest({ ...emptyGuest }); setVersion(null)
       setBalance(null); setPayments([])
       return
     }
@@ -93,7 +95,7 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
         .eq('id', reservationId).single()
       if (e || !r) { setError(humanError(e)); setLoading(false); return }
       const rr = [...(r.reservation_rooms ?? [])].sort((x, y) => x.created_at.localeCompare(y.created_at))[0]
-      setNumber(r.number); setStatus(r.status); setOriginalStatus(r.status)
+      setNumber(r.number); setStatus(r.status); setOriginalStatus(r.status); setVersion(r.updated_at)
       setArrival(r.arrival_date); setDeparture(r.departure_date); setAdults(r.adults); setChildren(r.children)
       setRoomId(rr?.room_id ?? ''); setRrId(rr?.id ?? null); setRate(rr ? String(rr.nightly_rate_ttc) : '')
       setChannelId(r.channel_id); setRatePlanId(r.rate_plan_id ?? ''); setDeposit(String(r.deposit_required))
@@ -129,6 +131,21 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
       setBusyRooms(m)
     })()
   }, [open, arrival, departure, nights, rrId])
+
+  // Doublons : un client saisi comme nouveau existe peut-être déjà
+  useEffect(() => {
+    const g = newGuest
+    const email = g.email.trim().toLowerCase(), phone = g.phone.replace(/[^0-9+]/g, ''), last = g.last_name.trim(), first = g.first_name.trim()
+    if (!open || guestId || (!email && phone.length < 6 && !(last.length >= 2 && first.length >= 2))) { setTwins([]); return }
+    const t = setTimeout(async () => {
+      const clean = (x: string) => x.replace(/[%,()*]/g, ' ')
+      const conds = [email && `email.ilike.${clean(email)}`, phone.length >= 6 && `phone.ilike.%${clean(phone.slice(-9))}%`,
+        last.length >= 2 && first.length >= 2 && `and(last_name.ilike.${clean(last)},first_name.ilike.${clean(first)})`].filter(Boolean).join(',')
+      const { data } = await supabase.from('guests').select('id, first_name, last_name, email, phone').or(conds).is('anonymized_at', null).limit(3)
+      setTwins(data ?? [])
+    }, 400)
+    return () => clearTimeout(t)
+  }, [open, guestId, newGuest])
 
   // Recherche client
   useEffect(() => {
@@ -190,7 +207,7 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
     }
     setBusy(true)
     const payload = {
-      id: reservationId ?? '', establishment_id: establishment.id, guest_id: guestId ?? '', guest: newGuest,
+      id: reservationId ?? '', expected_updated_at: version ?? '', establishment_id: establishment.id, guest_id: guestId ?? '', guest: newGuest,
       channel_id: channelId, status: st, arrival_date: arrival, departure_date: departure, adults, children,
       rate_plan_id: ratePlanId, stay_purpose: purpose, special_requests: requests, cancellation_policy: cancelPolicy,
       deposit_required: Number(deposit) || 0, option_expires_at: st === 'option' && optionUntil ? new Date(optionUntil).toISOString() : '',
@@ -278,6 +295,16 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
                   )}
                 </div>
                 <p className="text-xs text-nuit/50">ou nouveau client :</p>
+                {twins.length > 0 && (
+                  <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+                    Ce client existe peut-être déjà :
+                    {twins.map((g) => (
+                      <button key={g.id} type="button" className="ml-2 underline" onClick={() => { setGuestId(g.id); setGuestLabel(`${guestName(g)}${g.email ? ` · ${g.email}` : ''}`); setTwins([]); setNewGuest({ ...emptyGuest }) }}>
+                        utiliser la fiche de {guestName(g)}{g.email ? ` (${g.email})` : g.phone ? ` (${g.phone})` : ''}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="Nom *"><input className="input" value={newGuest.last_name} onChange={(e) => setNewGuest({ ...newGuest, last_name: e.target.value })} /></Field>
                   <Field label="Prénom"><input className="input" value={newGuest.first_name} onChange={(e) => setNewGuest({ ...newGuest, first_name: e.target.value })} /></Field>
