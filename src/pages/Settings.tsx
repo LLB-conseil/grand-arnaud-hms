@@ -718,18 +718,28 @@ function RetentionCard({ row, onPatch }: { row: { enabled: boolean; params: unkn
   )
 }
 
-// Taxe de séjour : tarif par adulte et par nuit, ajouté automatiquement aux séjours
+// Taxe de séjour : ajoutée automatiquement aux séjours (tarif fixe ou pourcentage plafonné pour un hébergement non classé)
 function TouristTaxCard({ row, onPatch }: { row: { enabled: boolean; params: unknown }; onPatch: (p: { enabled?: boolean; params?: Record<string, unknown> }) => void }) {
-  const params = (row.params ?? {}) as Record<string, number>
-  const [rate, setRate] = useState(String(params.tarif ?? ''))
+  const params = (row.params ?? {}) as Record<string, number | string>
+  const mode = params.mode === 'pourcentage' ? 'pourcentage' : 'fixe'
+  const num = (k: string, label: string, unit: string) => (
+    <label className="flex items-center gap-2">{label}
+      <input className="input w-24 py-1" inputMode="decimal" defaultValue={String(params[k] ?? '').replace('.', ',')}
+        onBlur={(e) => { const v = Number(e.target.value.replace(',', '.')); if (v >= 0 && v !== Number(params[k])) onPatch({ params: { ...params, [k]: v } }) }} /> {unit}</label>
+  )
   return (
     <Card title="Taxe de séjour">
       <div className="space-y-3 text-sm">
         <label className="flex items-center gap-2 font-medium"><input type="checkbox" checked={row.enabled} onChange={(e) => onPatch({ enabled: e.target.checked })} /> Ajouter automatiquement la taxe de séjour aux séjours</label>
-        <label className="flex items-center gap-2">Tarif par adulte et par nuit (taxes départementale et régionale comprises)
-          <input className="input w-24 py-1" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)}
-            onBlur={() => { const v = Number(rate.replace(',', '.')); if (v >= 0 && v !== params.tarif) onPatch({ params: { ...params, tarif: v } }) }} /> €</label>
-        <p className="text-xs text-nuit/60">Calcul : adultes × nuits × tarif ; les mineurs sont exonérés. La ligne apparaît dans la réservation (Extras et taxe de séjour) dès qu'elle est confirmée, se met à jour si les dates ou le nombre d'adultes changent, puis figure sur la facture, sans TVA. Tarif à vérifier sur la délibération de votre collectivité. À l'activation ou au changement de tarif, les séjours en cours et à venir sont mis à jour.</p>
+        <label className="flex items-center gap-2">Mode de calcul
+          <select className="input w-auto py-1" value={mode} onChange={(e) => onPatch({ params: { ...params, mode: e.target.value } })}>
+            <option value="pourcentage">Hébergement non classé : pourcentage du prix, plafonné</option>
+            <option value="fixe">Tarif fixe par adulte et par nuit (classé, chambres d'hôtes)</option>
+          </select></label>
+        {mode === 'pourcentage' ? (
+          <div className="flex flex-wrap gap-4">{num('taux', 'Taux', '% du prix HT par personne')}{num('plafond', 'Plafond', '€ par adulte et par nuit')}</div>
+        ) : num('tarif', 'Tarif', '€ par adulte et par nuit')}
+        <p className="text-xs text-nuit/60">Montants à saisir taxes départementale et régionale comprises (Carignan-de-Bordeaux, non classé : 5,76 % plafonné à 4,32 €). Les mineurs sont exonérés ; en mode pourcentage, le prix de la nuit est divisé par tous les occupants, enfants compris. La ligne apparaît dans la réservation (Extras et taxe de séjour) dès la confirmation, se met à jour si les dates, le prix ou le nombre de personnes changent, puis figure sur la facture sans TVA. À l'activation ou au changement de réglage, les séjours en cours et à venir sont recalculés.</p>
       </div>
     </Card>
   )

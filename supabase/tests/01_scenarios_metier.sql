@@ -497,7 +497,7 @@ create temp table t_ts as select public.save_reservation(jsonb_build_object('est
   'arrival_date', current_date + 700, 'departure_date', current_date + 703, 'room_type_id', (select id from public.room_types where code = 'TEST'),
   'nightly_rate_ttc', 200, 'guest', jsonb_build_object('last_name', 'Taxe'))) as res;
 select pg_temp.ok((select count(*) = 0 from public.reservation_charges where reservation_id = (select res from t_ts) and nature = 'taxe_sejour'), 'Taxe de séjour désactivée : aucune ligne');
-update public.automation_settings set enabled = true, params = '{"tarif": 1.05}' where code = 'taxe_sejour';
+update public.automation_settings set enabled = true, params = '{"mode": "fixe", "tarif": 1.05}' where code = 'taxe_sejour';
 select pg_temp.ok((select quantity = 6 and unit_price_ttc = 1.05 from public.reservation_charges where reservation_id = (select res from t_ts) and nature = 'taxe_sejour'), 'Activation : 2 adultes × 3 nuits (enfant exonéré)');
 select pg_temp.ok((select total_ttc = 606.30 from public.v_reservation_balance where reservation_id = (select res from t_ts)), 'Solde du séjour = 600 + 6,30 de taxe');
 update public.reservations set adults = 3 where id = (select res from t_ts);
@@ -514,6 +514,19 @@ create temp table t_ts2 as select public.save_reservation(jsonb_build_object('es
 update public.reservations set status = 'annulee' where id = (select res from t_ts2);
 select pg_temp.ok((select count(*) = 0 from public.reservation_charges where reservation_id = (select res from t_ts2) and nature = 'taxe_sejour'), 'Séjour annulé : taxe retirée');
 select pg_temp.fails(format('delete from public.reservation_charges where reservation_id = %L', (select res from t_ts)), 'déjà sur une facture', 'Extra facturé : suppression refusée');
+-- Mode « non classé » : 5,76 % du prix HT par personne, plafonné à 4,32 €
+update public.automation_settings set params = '{"mode": "pourcentage", "taux": 5.76, "plafond": 4.32}' where code = 'taxe_sejour';
+create temp table t_ts3 as select public.save_reservation(jsonb_build_object('establishment_id', (select est from ctx),
+  'channel_id', (select id from public.reservation_channels where code = 'direct'), 'status', 'confirmee', 'adults', 2,
+  'arrival_date', current_date + 720, 'departure_date', current_date + 722, 'room_type_id', (select id from public.room_types where code = 'TEST'),
+  'nightly_rate_ttc', 250, 'guest', jsonb_build_object('last_name', 'NonClasse'))) as res;
+select pg_temp.ok((select quantity * unit_price_ttc = 17.28 from public.reservation_charges where reservation_id = (select res from t_ts3) and nature = 'taxe_sejour'), 'Non classé, 250 €/nuit, 2 adultes, 2 nuits : plafond 4,32 € → 17,28 €');
+create temp table t_ts4 as select public.save_reservation(jsonb_build_object('establishment_id', (select est from ctx),
+  'channel_id', (select id from public.reservation_channels where code = 'direct'), 'status', 'confirmee', 'adults', 2, 'children', 2,
+  'arrival_date', current_date + 730, 'departure_date', current_date + 731, 'room_type_id', (select id from public.room_types where code = 'TEST'),
+  'nightly_rate_ttc', 110, 'guest', jsonb_build_object('last_name', 'Famille'))) as res;
+-- 110 TTC → 100 HT ; ÷ 4 occupants = 25 ; × 5,76 % = 1,44 € par adulte → 2,88 €
+select pg_temp.ok((select quantity * unit_price_ttc = 2.88 from public.reservation_charges where reservation_id = (select res from t_ts4) and nature = 'taxe_sejour'), 'Non classé, sous le plafond : 5,76 % du prix par personne, enfants exonérés');
 reset role;
 update public.automation_settings set enabled = false where code = 'taxe_sejour';
 
