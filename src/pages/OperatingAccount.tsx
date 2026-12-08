@@ -408,12 +408,12 @@ function BudgetWorkbook({ year }: { year: number }) {
     return [...m.values()].sort((a, b) => a.order - b.order)
   }, [d.data])
   const fmt = (v: number | null, unit: string) => v == null ? '' : unit === 'ratio' ? `${(v * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %` : unit === 'chambres_nuit' ? Math.round(v).toLocaleString('fr-FR') : unit === 'eur' ? v.toLocaleString('fr-FR', { maximumFractionDigits: 0 }) + ' €' : Math.round(v).toLocaleString('fr-FR')
-  const VERSIONS: [string, string][] = [['budget', `Budget ${year}`], ['portefeuille', 'En portefeuille au 18/11/2026'], ['complement', 'Complément à conquérir'], ['realise', `Réalisé ${year - 1}`]]
+  const VERSIONS: [string, string][] = [['budget', `Budget ${year}`], ['cdr', 'Compte de résultat'], ['portefeuille', 'En portefeuille au 18/11/2026'], ['complement', 'Complément à conquérir'], ['realise', `Réalisé ${year - 1}`]]
   if (!d.loading && (d.data?.length ?? 0) === 0 && version === 'budget') return null
   return (
     <Card title="Classeur budgétaire importé" actions={<div className="flex flex-wrap gap-1">{VERSIONS.map(([k, l]) => <button key={k} type="button" onClick={() => setVersion(k)} className={`rounded px-2 py-1 text-xs ${version === k ? 'bg-nuit text-ivoire' : 'border border-beige-300 hover:bg-casse'}`}>{l}</button>)}</div>}>
-      <p className="mb-3 text-sm text-nuit/60">Reprise fidèle du fichier {d.data?.[0]?.source ?? ''}. Montants en € HT, nuitées en chambres-nuit. Les lignes de revenus du budget alimentent aussi le compte d'exploitation (tableau ci-dessous) et le Revenue management.</p>
-      {d.loading && !d.data ? <Loading /> : rows.length === 0 ? <Empty>Aucune donnée pour cette version.</Empty> : (
+      <p className="mb-3 text-sm text-nuit/60">Reprise fidèle du fichier {d.data?.[0]?.source ?? ''}.{version === 'cdr' ? ' Le résultat opérationnel du compte d\'exploitation ci-dessous correspond au résultat avant amortissements et charges financières.' : ''} Montants en € HT, nuitées en chambres-nuit. Les lignes de revenus du budget alimentent aussi le compte d'exploitation (tableau ci-dessous) et le Revenue management.</p>
+      {version === 'cdr' && d.data && d.data.length > 0 ? <CdrTable data={d.data} /> : d.loading && !d.data ? <Loading /> : rows.length === 0 ? <Empty>Aucune donnée pour cette version.</Empty> : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1100px] text-sm">
             <thead className="text-right text-xs uppercase tracking-wide text-nuit/55"><tr><th className="py-2 text-left">Poste</th>{MONTHS_SHORT.map((m) => <th key={m} className="px-1">{m}</th>)}<th className="px-2">Année</th></tr></thead>
@@ -433,5 +433,29 @@ function BudgetWorkbook({ year }: { year: number }) {
         </div>
       )}
     </Card>
+  )
+}
+
+function CdrTable({ data }: { data: { section: string; line: string; value: number; sort_order: number }[] }) {
+  const cols = ['Réalisé 2025', 'Budget 2026', 'Réel au 31/08/2026', 'Atterrissage 2026', 'Budget 2027']
+  const lines = [...new Map(data.map((r) => [r.line, r.sort_order])).entries()].sort((a, b) => a[1] - b[1]).map(([l]) => l)
+  const v = (l: string, c: string) => data.find((r) => r.line === l && r.section === c)?.value
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[760px] text-sm">
+        <thead className="text-right text-xs uppercase tracking-wide text-nuit/55"><tr><th className="py-2 text-left">Compte de résultat</th>{cols.map((c) => <th key={c} className="px-2">{c}</th>)}</tr></thead>
+        <tbody className="divide-y divide-beige-200">
+          {lines.map((l) => {
+            const strong = /^(Résultat|Produits d'exploitation|Charges d'exploitation)/.test(l)
+            return (
+              <tr key={l} className={strong ? 'font-semibold' : ''}>
+                <td className={`py-1 pr-2 ${l.startsWith('*') ? 'pl-4 text-nuit/70' : ''}`}>{l}</td>
+                {cols.map((c) => { const x = v(l, c); return <td key={c} className={`px-2 text-right ${x != null && Number(x) < 0 ? 'text-rose-700' : ''}`}>{x == null ? '' : Math.round(Number(x)).toLocaleString('fr-FR')}</td> })}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
   )
 }
