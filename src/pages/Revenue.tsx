@@ -10,19 +10,23 @@ import { Badge, Button, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader
 import RateGrid from '../components/RateGrid'
 import RevenueSettings from '../components/RevenueSettings'
 import Competitors from '../components/Competitors'
+import RevenueDashboard from '../components/RevenueDashboard'
+import RateCalendar from '../components/RateCalendar'
 
-type Tab = 'calendrier' | 'recos' | 'concurrents' | 'grille' | 'cal' | 'parametres'
+type Tab = 'tableau' | 'tarifs' | 'calendrier' | 'recos' | 'concurrents' | 'grille' | 'cal' | 'parametres'
 
 export default function Revenue() {
   const { can } = useAuth()
-  const [tab, setTab] = useState<Tab>('calendrier')
-  const tabs: [Tab, string][] = [['calendrier', 'Calendrier'], ['recos', 'Recommandations'], ['concurrents', 'Concurrents'], ['grille', 'Grille tarifaire'], ['cal', 'Revues tarifaires'], ['parametres', 'Paramètres']]
+  const [tab, setTab] = useState<Tab>('tableau')
+  const tabs: [Tab, string][] = [['tableau', 'Tableau de bord'], ['tarifs', 'Calendrier tarifaire'], ['calendrier', 'Occupation'], ['recos', 'Recommandations'], ['concurrents', 'Concurrents'], ['grille', 'Saisie des prix'], ['cal', 'Revues tarifaires'], ['parametres', 'Paramètres']]
   return (
     <>
       <PageHeader title="Revenue Management" subtitle="Aide à la décision : le logiciel propose, vous décidez. Aucun prix n'est envoyé aux plateformes." />
       <div className="mb-5 flex w-fit flex-wrap rounded-md border border-beige-400 bg-white p-0.5">
         {tabs.filter(([k]) => k !== 'parametres' || can('revenue.write')).map(([k, l]) => <button key={k} onClick={() => setTab(k)} className={`rounded px-3 py-1.5 text-sm ${tab === k ? 'bg-nuit text-ivoire' : 'hover:bg-casse'}`}>{l}</button>)}
       </div>
+      {tab === 'tableau' && <RevenueDashboard />}
+      {tab === 'tarifs' && <RateCalendar />}
       {tab === 'calendrier' && <Calendar onRecos={() => setTab('recos')} />}
       {tab === 'recos' && <Recommendations />}
       {tab === 'concurrents' && <Competitors />}

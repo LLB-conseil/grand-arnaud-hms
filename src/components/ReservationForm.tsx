@@ -179,7 +179,7 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
   const room = useMemo(() => ref.data?.rooms.find((r) => r.id === roomId), [ref.data, roomId])
 
   // Tarif de la grille pour le séjour (suggestion, jamais appliquée sans clic)
-  const [grid, setGrid] = useState<{ avg: number | null; missing: number; warnings: string[] } | null>(null)
+  const [grid, setGrid] = useState<{ avg: number | null; missing: number; warnings: string[]; coef?: number } | null>(null)
   useEffect(() => {
     const typeId = room?.room_type_id ?? ref.data?.roomTypes[0]?.id
     if (!open || !ratePlanId || !typeId || nights <= 0) { setGrid(null); return }
@@ -197,9 +197,12 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
       const dep = await supabase.from('room_rates').select('closed_to_departure').eq('rate_plan_id', ratePlanId).eq('room_type_id', typeId).eq('stay_date', departure).maybeSingle()
       if (dep.data?.closed_to_departure) warnings.push('Départ fermé ce jour-là')
       const priced = rows.filter((r) => r.price_ttc != null)
-      setGrid({ avg: priced.length ? Math.round((priced.reduce((t, r) => t + Number(r.price_ttc), 0) / priced.length) * 100) / 100 : null, missing: nights - priced.length, warnings })
+      // prix de la suite de référence × coefficient de la chambre choisie, arrondi à 5 €
+      const coef = Number(room?.price_coefficient ?? 1)
+      const avg = priced.length ? priced.reduce((t, r) => t + Number(r.price_ttc), 0) / priced.length : null
+      setGrid({ avg: avg == null ? null : (coef === 1 ? Math.round(avg * 100) / 100 : Math.round((avg * coef) / 5) * 5), missing: nights - priced.length, warnings, coef })
     })()
-  }, [open, ratePlanId, room?.room_type_id, ref.data, arrival, departure, nights])
+  }, [open, ratePlanId, room?.room_type_id, room?.price_coefficient, ref.data, arrival, departure, nights])
 
   async function save(nextStatus?: Status) {
     setError(null)
@@ -421,7 +424,7 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
               {grid && (
                 <div className="mt-1 space-y-0.5 text-xs">
                   {grid.avg !== null
-                    ? <div className="text-nuit/70">Grille : {fmtEur(grid.avg)} / nuit en moyenne{grid.missing > 0 ? ` (${grid.missing} nuit(s) sans prix)` : ''}
+                    ? <div className="text-nuit/70">Grille : {fmtEur(grid.avg)} / nuit en moyenne{grid.coef && grid.coef !== 1 ? ` (coefficient de la chambre ${String(grid.coef).replace('.', ',')})` : ''}{grid.missing > 0 ? ` (${grid.missing} nuit(s) sans prix)` : ''}
                       {String(grid.avg) !== rate && <button type="button" className="ml-1 underline hover:text-or-dark" onClick={() => setRate(String(grid.avg))}>appliquer</button>}</div>
                     : <div className="text-nuit/50">Aucun prix dans la grille pour ces dates.</div>}
                   {grid.warnings.map((w) => <div key={w} className="text-amber-800">⚠ {w}</div>)}

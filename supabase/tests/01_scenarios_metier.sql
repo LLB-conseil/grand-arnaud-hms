@@ -534,6 +534,9 @@ update public.automation_settings set enabled = false where code = 'taxe_sejour'
 -- Benchmark concurrentiel
 -- ---------------------------------------------------------------------
 reset role;
+-- les saisons de l'étude tarifaire ne doivent pas interférer avec ce scénario
+create temp table t_seasons_bak as select * from public.seasons;
+delete from public.seasons;
 select set_config('request.jwt.claim.sub', '', false);
 insert into public.competitors (id, establishment_id, name, segment) select ('c0000000-0000-0000-0000-00000000000' || i)::uuid, est, 'Concurrent ' || i, 'les_deux' from ctx, generate_series(1, 3) i;
 insert into public.competitors (establishment_id, name, segment) select est, 'Palace de référence', 'reference' from ctx;
@@ -554,6 +557,47 @@ select pg_temp.ok((select count(*) = 0 from public.competitors), 'Ménage : ne v
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');
 select pg_temp.ok((select count(*) = 10 from public.competitors), 'Direction : voit les concurrents (6 retenus + 4 de test)');
 reset role;
+
+-- ---------------------------------------------------------------------
+-- Grille tarifaire saisonnière, calendrier, tableau de bord
+-- ---------------------------------------------------------------------
+reset role;
+insert into public.seasons select * from t_seasons_bak;
+delete from public.pricing_recommendations;
+update public.pricing_rules set active = false where room_type_id = (select id from public.room_types where code = 'TEST');
+insert into public.pricing_rules (establishment_id, room_type_id, reference_rate_plan_id, base_price_ttc, min_price_ttc, max_price_ttc, weekend_days, weekend_uplift_pct, rounding_step, min_change_eur)
+select est, (select id from public.room_types where code = 'TEST'), (select id from public.rate_plans where code = 'FLEX'), 180, 145, 300, '{5,6}', 12, 5, 10 from ctx
+on conflict (room_type_id, reference_rate_plan_id) do update set base_price_ttc = 180, min_price_ttc = 145, max_price_ttc = 300, weekend_uplift_pct = 12, active = true;
+update public.pricing_rules set active = false where room_type_id <> (select id from public.room_types where code = 'TEST');
+delete from public.seasons;
+delete from public.local_events where source = 'étude tarifaire 08/12/2026';
+insert into public.seasons (establishment_id, name, level, start_date, end_date, price_factor, min_price_ttc, max_price_ttc)
+select est, 'Basse test', 'basse', current_date + 200, current_date + 206, 0.92, 145, 210 from ctx union all
+select est, 'Été test', 'tres_haute', current_date + 207, current_date + 213, 1.25, 195, 300 from ctx;
+create temp table t_grid as select d, public.grid_price((select id from public.pricing_rules where active limit 1), d) as p, extract(isodow from d)::int as dow
+  from generate_series(current_date + 200, current_date + 213, interval '1 day') g(dd), lateral (select dd::date as d) x;
+select pg_temp.ok((select bool_and(p = 165) from t_grid where d < current_date + 207 and dow not in (5, 6)), 'Grille basse saison semaine : 180 × 0,92 = 165 €');
+select pg_temp.ok((select bool_and(p = 185) from t_grid where d < current_date + 207 and dow in (5, 6)), 'Grille basse saison week-end : +12 % = 185 €');
+select pg_temp.ok((select bool_and(p = 250) from t_grid where d >= current_date + 207 and dow in (5, 6)), 'Grille été week-end : 250 €');
+insert into public.local_events (establishment_id, name, category, start_date, end_date, impact) select est, 'Test très fort', 'festival', current_date + 208, current_date + 208, 'tres_fort' from ctx;
+update public.pricing_rules set event_uplift_pct = '{"faible":0,"moyen":5,"fort":12,"tres_fort":20}' where active;
+select pg_temp.ok(public.grid_price((select id from public.pricing_rules where active limit 1), current_date + 208) <= 300, 'Date spéciale : hausse plafonnée au maximum de la saison');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');
+update public.room_rates set source = 'manuel', price_ttc = 999 where stay_date = current_date + 201;
+insert into public.room_rates (rate_plan_id, room_type_id, stay_date, price_ttc, source)
+select (select id from public.rate_plans where code = 'FLEX'), (select id from public.room_types where code = 'TEST'), current_date + 201, 199, 'manuel'
+on conflict (rate_plan_id, room_type_id, stay_date) do update set price_ttc = 199, source = 'manuel';
+select pg_temp.ok(public.apply_season_grid(current_date + 200, current_date + 213) = 13, 'Appliquer la grille : 13 dates écrites, la date saisie à la main est conservée');
+select pg_temp.ok((select price_ttc = 199 from public.room_rates where stay_date = current_date + 201 and room_type_id = (select id from public.room_types where code = 'TEST')), 'Prix manuel conservé');
+select pg_temp.ok((select count(*) >= 1 from public.rate_history(current_date + 201)), 'Historique des prix d''une date');
+select pg_temp.ok((select count(*) = 14 from public.rate_calendar(current_date + 200, current_date + 213)), 'Calendrier tarifaire : une ligne par jour');
+select pg_temp.ok((select applied_price = 199 and grid_price in (165, 185) from public.rate_calendar(current_date + 201, current_date + 201)), 'Calendrier : prix appliqué et prix de grille distincts');
+select pg_temp.ok((public.rm_dashboard(extract(year from current_date)::int)->'totals'->>'sold')::int >= 0, 'Tableau de bord : indicateurs calculés');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select pg_temp.fails($$select public.apply_season_grid(current_date + 200, current_date + 213)$$, 'roit', 'Ménage : ne peut pas modifier la grille');
+select pg_temp.fails($$select public.rm_dashboard(2027)$$, 'roit', 'Ménage : pas d''accès au tableau de bord revenue');
+reset role;
+select pg_temp.ok(public.rm_target_alerts() >= 0, 'Alerte objectifs : exécution');
 
 \o
 \echo 'TOUS LES SCÉNARIOS SONT PASSÉS'

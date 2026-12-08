@@ -13,6 +13,8 @@ export default function RevenueSettings() {
     <div className="space-y-5">
       <PricingRules />
       <Seasons />
+      <RoomPricing />
+      <Targets />
       <LocalEvents />
       <RatePlans />
       <HistoryImport />
@@ -148,19 +150,29 @@ function Seasons() {
     const { error } = await supabase.from('seasons').insert({ establishment_id: establishment.id, name: f.name.trim(), level: f.level, start_date: f.start, end_date: f.end, price_factor: factor })
     if (error) setErr(humanError(error)); else { setErr(null); setF({ name: '', level: 'haute', start: '', end: '', factor: '1' }); void d.reload() }
   }
+  async function patch(id: string, p: Partial<Tables<'seasons'>>) {
+    const { error } = await supabase.from('seasons').update(p).eq('id', id)
+    if (error) setErr(humanError(error)); else void d.reload()
+  }
   async function del(id: string) {
+    if (!confirm('Supprimer cette saison ?')) return
     const { error } = await supabase.from('seasons').delete().eq('id', id)
     if (error) setErr(humanError(error)); else void d.reload()
   }
   return (
     <Card title="Saisons">
-      <p className="mb-3 text-sm text-nuit/60">Le coefficient multiplie le prix de base (1,20 = +20 %). Les saisons ne peuvent pas se chevaucher. Exemple tiré de votre site pour les mariages : basse saison de novembre à avril, haute saison de mai à octobre.</p>
+      <p className="mb-3 text-sm text-nuit/60">Prix de la suite de référence = prix de base × coefficient de la saison, +12 % les nuits de vendredi et samedi, + la hausse des dates spéciales. Le minimum et le maximum de la saison bornent aussi les recommandations. Les saisons ne peuvent pas se chevaucher.</p>
       <ErrorBox message={err ?? d.error} />
       {d.loading && !d.data ? <Loading /> : (
         <table className="mb-3 w-full text-sm">
-          <thead className="text-left text-xs uppercase tracking-wide text-nuit/55"><tr><th className="py-2">Saison</th><th>Niveau</th><th>Du</th><th>Au</th><th className="text-right">Coefficient</th><th /></tr></thead>
+          <thead className="text-left text-xs uppercase tracking-wide text-nuit/55"><tr><th className="py-2">Saison</th><th>Niveau</th><th>Du</th><th>Au</th><th className="text-right">Coefficient</th><th className="text-right">Min €</th><th className="text-right">Max €</th><th /></tr></thead>
           <tbody className="divide-y divide-beige-200">
-            {d.data?.map((s) => <tr key={s.id}><td className="py-1.5 font-medium">{s.name}</td><td>{SEASON_LEVEL[s.level]}</td><td>{fmtDate(s.start_date)}</td><td>{fmtDate(s.end_date)}</td><td className="text-right">× {Number(s.price_factor).toString().replace('.', ',')}</td>
+            {d.data?.map((s) => <tr key={s.id} title={s.notes ?? ''}><td className="py-1.5 font-medium">{s.name}{s.notes && <span className="block text-xs font-normal text-nuit/55">{s.notes}</span>}</td><td>{SEASON_LEVEL[s.level]}</td><td>{fmtDate(s.start_date)}</td><td>{fmtDate(s.end_date)}</td>
+              {(['price_factor', 'min_price_ttc', 'max_price_ttc'] as const).map((k) => (
+                <td key={k} className="text-right">{write ? <input className="input w-20 py-1 text-right" inputMode="decimal" defaultValue={s[k] == null ? '' : String(s[k]).replace('.', ',')}
+                  onBlur={(e) => { const v = num(e.target.value); if (v !== (s[k] == null ? null : Number(s[k])) && (k !== 'price_factor' || (v ?? 0) > 0)) void patch(s.id, { [k]: v }) }} />
+                  : (s[k] == null ? '—' : String(s[k]).replace('.', ','))}</td>
+              ))}
               <td className="text-right">{write && <button className="text-xs text-nuit/50 hover:text-rose-700" onClick={() => void del(s.id)}>Supprimer</button>}</td></tr>)}
             {d.data?.length === 0 && <tr><td colSpan={6} className="py-4 text-center text-nuit/50">Aucune saison.</td></tr>}
           </tbody>
@@ -314,6 +326,72 @@ function HistoryImport() {
       <ErrorBox message={err} />
       <textarea className="input min-h-[110px] font-mono text-xs" placeholder={'01/01/2025;9;4;780\n02/01/2025;9;3;585'} value={text} onChange={(e) => setText(e.target.value)} />
       <div className="mt-2 flex justify-end"><Button variant="secondary" busy={busy} disabled={!text.trim()} onClick={() => void importCsv()}>Importer</Button></div>
+    </Card>
+  )
+}
+
+/* ------------------------- Prix par chambre ------------------------- */
+function RoomPricing() {
+  const { can } = useAuth()
+  const write = can('revenue.write')
+  const d = useData(async () => must(await supabase.from('rooms').select('id, name, number, surface_m2, bathroom_type, price_category, price_coefficient').eq('active', true).order('sort_order')) as Pick<Tables<'rooms'>, 'id' | 'name' | 'number' | 'surface_m2' | 'bathroom_type' | 'price_category' | 'price_coefficient'>[], [])
+  const [err, setErr] = useState<string | null>(null)
+  async function patch(id: string, p: Partial<Tables<'rooms'>>) {
+    const { error } = await supabase.from('rooms').update(p).eq('id', id)
+    if (error) setErr(humanError(error)); else void d.reload()
+  }
+  return (
+    <Card title="Prix par chambre">
+      <p className="mb-3 text-sm text-nuit/60">Le prix de chaque chambre = prix de la suite de référence × son coefficient (1 = suite de référence). Exemple : à 200 €, une chambre à 0,55 est proposée 110 €. Mettez 1 partout pour un prix unique. Le coefficient sert à la suggestion de prix dans la réservation.</p>
+      <ErrorBox message={err ?? d.error} />
+      <table className="w-full text-sm">
+        <thead className="text-left text-xs uppercase tracking-wide text-nuit/55"><tr><th className="py-2">Chambre</th><th>Surface</th><th>Salle de bains</th><th>Catégorie</th><th className="text-right">Coefficient</th></tr></thead>
+        <tbody className="divide-y divide-beige-200">
+          {d.data?.map((r) => (
+            <tr key={r.id}>
+              <td className="py-1.5 font-medium">{r.name || r.number}</td>
+              <td>{r.surface_m2 ? `${Number(r.surface_m2)} m²` : '—'}</td>
+              <td>{r.bathroom_type === 'partagee' ? 'partagée' : r.bathroom_type ?? '—'}</td>
+              <td>{write ? <input className="input py-1" defaultValue={r.price_category ?? ''} onBlur={(e) => { if (e.target.value !== (r.price_category ?? '')) void patch(r.id, { price_category: e.target.value || null }) }} /> : r.price_category}</td>
+              <td className="text-right">{write ? <input className="input w-20 py-1 text-right" inputMode="decimal" defaultValue={String(r.price_coefficient).replace('.', ',')}
+                onBlur={(e) => { const v = num(e.target.value); if (v && v !== Number(r.price_coefficient)) void patch(r.id, { price_coefficient: v }) }} /> : String(r.price_coefficient).replace('.', ',')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
+  )
+}
+
+/* ------------------------- Objectifs mensuels ------------------------- */
+function Targets() {
+  const { can, establishment } = useAuth()
+  const write = can('revenue.write')
+  const [year, setYear] = useState(new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0))
+  const d = useData(async () => must(await supabase.from('revenue_targets').select('*').eq('year', year).order('month')) as Tables<'revenue_targets'>[], [year])
+  const [err, setErr] = useState<string | null>(null)
+  const total = (d.data ?? []).reduce((t, x) => t + Number(x.target_ttc), 0)
+  async function save(month: number, v: number | null) {
+    if (!establishment || v == null || v < 0) return
+    const { error } = await supabase.from('revenue_targets').upsert({ establishment_id: establishment.id, year, month, target_ttc: v }, { onConflict: 'establishment_id,year,month' })
+    if (error) setErr(humanError(error)); else void d.reload()
+  }
+  const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
+  return (
+    <Card title="Objectifs de chiffre d'affaires hébergement" actions={<select className="input w-auto py-1" value={year} onChange={(e) => setYear(Number(e.target.value))}>{[year - 1, year, year + 1].map((y) => <option key={y} value={y}>{y}</option>)}</select>}>
+      <p className="mb-3 text-sm text-nuit/60">Montants TTC payés par les clients (nuitées, toutes origines). Total {year} : <strong>{total.toLocaleString('fr-FR')} €</strong>. Une alerte est envoyée chaque lundi à la direction si un mois des 3 prochains est en retard (moins de 70 % de l'objectif réservé à J-30, 45 % à J-60, 25 % à J-90).</p>
+      <ErrorBox message={err ?? d.error} />
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-12">
+        {MONTHS.map((m, i) => {
+          const row = d.data?.find((x) => x.month === i + 1)
+          return (
+            <label key={`${year}-${i}`} className="text-xs">{m}
+              {write ? <input className="input mt-0.5 py-1 text-right" inputMode="numeric" defaultValue={row ? String(Number(row.target_ttc)) : ''} onBlur={(e) => { const v = num(e.target.value); if (v != null && v !== Number(row?.target_ttc ?? -1)) void save(i + 1, v) }} />
+                : <div className="mt-0.5 text-right">{row ? Number(row.target_ttc).toLocaleString('fr-FR') : '—'}</div>}
+            </label>
+          )
+        })}
+      </div>
     </Card>
   )
 }

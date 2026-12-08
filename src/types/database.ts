@@ -5119,6 +5119,63 @@ export type Database = {
           },
         ]
       }
+      revenue_history_annual: {
+        Row: {
+          establishment_id: string
+          revenue_ttc: number
+          room_nights: number
+          segment: string
+          source: string
+          year: number
+        }
+        ComputedFields: never
+        Insert: {
+          establishment_id: string
+          revenue_ttc: number
+          room_nights: number
+          segment: string
+          source: string
+          year: number
+        }
+        Update: {
+          establishment_id?: string
+          revenue_ttc?: number
+          room_nights?: number
+          segment?: string
+          source?: string
+          year?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "revenue_history_annual_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "establishments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "revenue_history_annual_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpi_daily"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "revenue_history_annual_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_operating_account"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "revenue_history_annual_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_revenue_calendar"
+            referencedColumns: ["establishment_id"]
+          },
+        ]
+      }
       revenue_reviews: {
         Row: {
           actions: NonNullable<Json>
@@ -5207,6 +5264,60 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      revenue_targets: {
+        Row: {
+          establishment_id: string
+          month: number
+          notes: string | null
+          target_ttc: number
+          year: number
+        }
+        ComputedFields: never
+        Insert: {
+          establishment_id: string
+          month: number
+          notes?: string | null
+          target_ttc: number
+          year: number
+        }
+        Update: {
+          establishment_id?: string
+          month?: number
+          notes?: string | null
+          target_ttc?: number
+          year?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "revenue_targets_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "establishments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "revenue_targets_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpi_daily"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "revenue_targets_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_operating_account"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "revenue_targets_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_revenue_calendar"
+            referencedColumns: ["establishment_id"]
           },
         ]
       }
@@ -5485,6 +5596,8 @@ export type Database = {
           name: string | null
           notes: string | null
           number: string
+          price_category: string | null
+          price_coefficient: number
           room_type_id: string
           sellable: boolean
           shared_bathroom_with: string | null
@@ -5508,6 +5621,8 @@ export type Database = {
           name?: string | null
           notes?: string | null
           number: string
+          price_category?: string | null
+          price_coefficient?: number
           room_type_id: string
           sellable?: boolean
           shared_bathroom_with?: string | null
@@ -5530,6 +5645,8 @@ export type Database = {
           name?: string | null
           notes?: string | null
           number?: string
+          price_category?: string | null
+          price_coefficient?: number
           room_type_id?: string
           sellable?: boolean
           shared_bathroom_with?: string | null
@@ -5589,7 +5706,10 @@ export type Database = {
           establishment_id: string
           id: string
           level: string
+          max_price_ttc: number | null
+          min_price_ttc: number | null
           name: string
+          notes: string | null
           price_factor: number
           start_date: string
         }
@@ -5599,7 +5719,10 @@ export type Database = {
           establishment_id: string
           id?: string
           level: string
+          max_price_ttc?: number | null
+          min_price_ttc?: number | null
           name: string
+          notes?: string | null
           price_factor?: number
           start_date: string
         }
@@ -5608,7 +5731,10 @@ export type Database = {
           establishment_id?: string
           id?: string
           level?: string
+          max_price_ttc?: number | null
+          min_price_ttc?: number | null
           name?: string
+          notes?: string | null
           price_factor?: number
           start_date?: string
         }
@@ -6513,6 +6639,10 @@ export type Database = {
         Args: { p_guest: string; p_reason: string }
         Returns: undefined
       }
+      apply_season_grid: {
+        Args: { p_from: string; p_overwrite_manual?: boolean; p_to: string }
+        Returns: number
+      }
       automation_enabled: {
         Args: { p_code: string; p_est: string }
         Returns: boolean
@@ -6576,6 +6706,7 @@ export type Database = {
         Args: { p_from?: string; p_to?: string }
         Returns: number
       }
+      grid_price: { Args: { p_date: string; p_rule: string }; Returns: number }
       has_perm: { Args: { p_code: string }; Returns: boolean }
       has_role: {
         Args: { p_role: Database["public"]["Enums"]["app_role"] }
@@ -6650,6 +6781,30 @@ export type Database = {
         Returns: boolean
       }
       purge_audit_logs: { Args: { p_before: string }; Returns: number }
+      rate_calendar: {
+        Args: { p_from: string; p_to: string }
+        Returns: {
+          applied_price: number
+          applied_source: string
+          capacity: number
+          comp_median: number
+          event_impact: string
+          events: string
+          grid_price: number
+          lead_days: number
+          occupancy: number
+          reco_id: string
+          reco_reason: string
+          recommended_price: number
+          rooms_sold: number
+          season: string
+          season_level: string
+          status: string
+          status_reason: string
+          stay_date: string
+          weekend: boolean
+        }[]
+      }
       recompute_invoice: { Args: { p_inv: string }; Returns: undefined }
       recompute_quote: { Args: { p_quote: string }; Returns: undefined }
       redact_audit: {
@@ -6680,6 +6835,8 @@ export type Database = {
         Returns: undefined
       }
       revise_quote: { Args: { p_quote: string }; Returns: string }
+      rm_dashboard: { Args: { p_year: number }; Returns: Json }
+      rm_target_alerts: { Args: Record<PropertyKey, never>; Returns: number }
       room_capacity: {
         Args: { p_date: string; p_room_type: string }
         Returns: number
