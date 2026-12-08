@@ -599,5 +599,18 @@ select pg_temp.fails($$select public.rm_dashboard(2027)$$, 'roit', 'Ménage : pa
 reset role;
 select pg_temp.ok(public.rm_target_alerts() >= 0, 'Alerte objectifs : exécution');
 
+-- ---------------------------------------------------------------------
+-- Budget annuel détaillé
+-- ---------------------------------------------------------------------
+reset role;
+insert into public.budget_details (establishment_id, year, version, section, line, unit, month, value, sort_order, source)
+select est, 2031, 'budget', 'HÉBERGEMENT', 'Chambres-nuits vendues • Airbnb', 'chambres_nuit', null::int, 452, 1, 'test' from ctx union all
+select est, 2031, 'budget', 'HÉBERGEMENT', 'CA chambres • Airbnb', 'eur_ht', null, 79859, 2, 'test' from ctx;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');
+select pg_temp.ok((select (public.rm_dashboard(2031)->'budget_channels'->0->>'revenue')::numeric = 79859), 'Tableau de bord : budget par canal');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select pg_temp.ok((select count(*) = 0 from public.budget_details), 'Ménage : ne voit pas le budget');
+reset role;
+
 \o
 \echo 'TOUS LES SCÉNARIOS SONT PASSÉS'

@@ -370,24 +370,24 @@ function Targets() {
   const [year, setYear] = useState(new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0))
   const d = useData(async () => must(await supabase.from('revenue_targets').select('*').eq('year', year).order('month')) as Tables<'revenue_targets'>[], [year])
   const [err, setErr] = useState<string | null>(null)
-  const total = (d.data ?? []).reduce((t, x) => t + Number(x.target_ttc), 0)
+  const total = (d.data ?? []).reduce((t, x) => t + Number(x.target_ht), 0)
   async function save(month: number, v: number | null) {
     if (!establishment || v == null || v < 0) return
-    const { error } = await supabase.from('revenue_targets').upsert({ establishment_id: establishment.id, year, month, target_ttc: v }, { onConflict: 'establishment_id,year,month' })
+    const { error } = await supabase.from('revenue_targets').upsert({ establishment_id: establishment.id, year, month, target_ht: v }, { onConflict: 'establishment_id,year,month' })
     if (error) setErr(humanError(error)); else void d.reload()
   }
   const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
   return (
-    <Card title="Objectifs de chiffre d'affaires hébergement" actions={<select className="input w-auto py-1" value={year} onChange={(e) => setYear(Number(e.target.value))}>{[year - 1, year, year + 1].map((y) => <option key={y} value={y}>{y}</option>)}</select>}>
-      <p className="mb-3 text-sm text-nuit/60">Montants TTC payés par les clients (nuitées, toutes origines). Total {year} : <strong>{total.toLocaleString('fr-FR')} €</strong>. Une alerte est envoyée chaque lundi à la direction si un mois des 3 prochains est en retard (moins de 70 % de l'objectif réservé à J-30, 45 % à J-60, 25 % à J-90).</p>
+    <Card title="Budget hébergement (CA chambres HT)" actions={<select className="input w-auto py-1" value={year} onChange={(e) => setYear(Number(e.target.value))}>{[year - 1, year, year + 1].map((y) => <option key={y} value={y}>{y}</option>)}</select>}>
+      <p className="mb-3 text-sm text-nuit/60">Chiffre d'affaires chambres en € HT, toutes origines (individuel, mariages, séminaires), comme dans le budget. Total {year} : <strong>{total.toLocaleString('fr-FR')} € HT</strong>. Une alerte est envoyée chaque lundi à la direction si un mois des 3 prochains est en retard (moins de 70 % de l'objectif réservé à J-30, 45 % à J-60, 25 % à J-90).</p>
       <ErrorBox message={err ?? d.error} />
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-12">
         {MONTHS.map((m, i) => {
           const row = d.data?.find((x) => x.month === i + 1)
           return (
             <label key={`${year}-${i}`} className="text-xs">{m}
-              {write ? <input className="input mt-0.5 py-1 text-right" inputMode="numeric" defaultValue={row ? String(Number(row.target_ttc)) : ''} onBlur={(e) => { const v = num(e.target.value); if (v != null && v !== Number(row?.target_ttc ?? -1)) void save(i + 1, v) }} />
-                : <div className="mt-0.5 text-right">{row ? Number(row.target_ttc).toLocaleString('fr-FR') : '—'}</div>}
+              {write ? <input className="input mt-0.5 py-1 text-right" inputMode="numeric" defaultValue={row ? String(Number(row.target_ht)) : ''} onBlur={(e) => { const v = num(e.target.value); if (v != null && v !== Number(row?.target_ht ?? -1)) void save(i + 1, v) }} />
+                : <div className="mt-0.5 text-right">{row ? Number(row.target_ht).toLocaleString('fr-FR') : '—'}</div>}
             </label>
           )
         })}

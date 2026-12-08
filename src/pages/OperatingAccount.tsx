@@ -300,6 +300,8 @@ function Budget({ year }: { year: number }) {
   const totals = (kind: string) => lines.filter((l) => l.line_kind === kind).reduce((s, l) => s + n(l.annual_amount_ht), 0)
   const write = can('finance.write')
   return (
+    <div className="space-y-5">
+    <BudgetWorkbook year={year} />
     <Card title={`Budget ${year}`} actions={write && <Button variant="secondary" onClick={() => setOpen(true)}><Plus size={15} /> Ajouter une ligne</Button>}>
       <p className="mb-3 text-sm text-nuit/60">Montants HT. Chaque ligne est répartie sur 12 mois (à plat ou selon une saisonnalité) ; chaque mois reste modifiable. Revenus prévus : {fmtEur(totals('revenu'))} · Charges prévues : {fmtEur(totals('charge'))} · Résultat prévu : {fmtEur(totals('revenu') - totals('charge'))}</p>
       <ErrorBox message={err ?? d.error} />
@@ -339,6 +341,7 @@ function Budget({ year }: { year: number }) {
         </div>
       </Modal>
     </Card>
+    </div>
   )
 }
 
@@ -386,6 +389,49 @@ function Categories() {
         <select className="input" value={f.behavior} onChange={(e) => setF({ ...f, behavior: e.target.value })}><option value="variable">Variable</option><option value="fixe">Fixe</option></select>
         <Button variant="secondary" onClick={() => void add()}>Ajouter la catégorie</Button>
       </div>
+    </Card>
+  )
+}
+
+/** Classeur budgétaire importé (budget, portefeuille, complément à conquérir, réalisé N-1), ligne à ligne. */
+function BudgetWorkbook({ year }: { year: number }) {
+  const [version, setVersion] = useState('budget')
+  const d = useData(async () => must(await supabase.from('budget_details').select('section, line, unit, month, value, sort_order, source').eq('year', version === 'realise' ? year - 1 : year).eq('version', version).order('sort_order')) as { section: string; line: string; unit: string; month: number | null; value: number; sort_order: number; source: string }[], [year, version])
+  const rows = useMemo(() => {
+    const m = new Map<string, { section: string; line: string; unit: string; order: number; months: (number | null)[]; total: number | null }>()
+    for (const r of d.data ?? []) {
+      const k = r.line
+      if (!m.has(k)) m.set(k, { section: r.section, line: r.line, unit: r.unit, order: r.sort_order, months: Array(12).fill(null), total: null })
+      const x = m.get(k)!
+      if (r.month == null) x.total = Number(r.value); else x.months[r.month - 1] = Number(r.value)
+    }
+    return [...m.values()].sort((a, b) => a.order - b.order)
+  }, [d.data])
+  const fmt = (v: number | null, unit: string) => v == null ? '' : unit === 'ratio' ? `${(v * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %` : unit === 'chambres_nuit' ? Math.round(v).toLocaleString('fr-FR') : unit === 'eur' ? v.toLocaleString('fr-FR', { maximumFractionDigits: 0 }) + ' €' : Math.round(v).toLocaleString('fr-FR')
+  const VERSIONS: [string, string][] = [['budget', `Budget ${year}`], ['portefeuille', 'En portefeuille au 18/11/2026'], ['complement', 'Complément à conquérir'], ['realise', `Réalisé ${year - 1}`]]
+  if (!d.loading && (d.data?.length ?? 0) === 0 && version === 'budget') return null
+  return (
+    <Card title="Classeur budgétaire importé" actions={<div className="flex flex-wrap gap-1">{VERSIONS.map(([k, l]) => <button key={k} type="button" onClick={() => setVersion(k)} className={`rounded px-2 py-1 text-xs ${version === k ? 'bg-nuit text-ivoire' : 'border border-beige-300 hover:bg-casse'}`}>{l}</button>)}</div>}>
+      <p className="mb-3 text-sm text-nuit/60">Reprise fidèle du fichier {d.data?.[0]?.source ?? ''}. Montants en € HT, nuitées en chambres-nuit. Les lignes de revenus du budget alimentent aussi le compte d'exploitation (tableau ci-dessous) et le Revenue management.</p>
+      {d.loading && !d.data ? <Loading /> : rows.length === 0 ? <Empty>Aucune donnée pour cette version.</Empty> : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1100px] text-sm">
+            <thead className="text-right text-xs uppercase tracking-wide text-nuit/55"><tr><th className="py-2 text-left">Poste</th>{MONTHS_SHORT.map((m) => <th key={m} className="px-1">{m}</th>)}<th className="px-2">Année</th></tr></thead>
+            <tbody className="divide-y divide-beige-200">
+              {rows.map((r, i) => (
+                <Fragment key={r.line}>
+                  {(i === 0 || rows[i - 1].section !== r.section) && <tr><td colSpan={14} className="pt-3 text-xs font-semibold uppercase tracking-wide text-or-dark">{r.section}</td></tr>}
+                  <tr className={/^(total|ca total)/i.test(r.line) ? 'font-semibold' : ''}>
+                    <td className="py-1 pr-2">{r.line}</td>
+                    {r.months.map((v, k) => <td key={k} className="px-1 text-right">{fmt(v, r.unit)}</td>)}
+                    <td className="px-2 text-right font-medium">{fmt(r.total, r.unit)}</td>
+                  </tr>
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Card>
   )
 }

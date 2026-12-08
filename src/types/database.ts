@@ -213,6 +213,81 @@ export type Database = {
           },
         ]
       }
+      budget_details: {
+        Row: {
+          establishment_id: string
+          id: string
+          imported_at: string
+          line: string
+          month: number | null
+          section: string
+          sort_order: number
+          source: string
+          unit: string
+          value: number
+          version: string
+          year: number
+        }
+        ComputedFields: never
+        Insert: {
+          establishment_id: string
+          id?: string
+          imported_at?: string
+          line: string
+          month?: number | null
+          section: string
+          sort_order?: number
+          source: string
+          unit: string
+          value: number
+          version: string
+          year: number
+        }
+        Update: {
+          establishment_id?: string
+          id?: string
+          imported_at?: string
+          line?: string
+          month?: number | null
+          section?: string
+          sort_order?: number
+          source?: string
+          unit?: string
+          value?: number
+          version?: string
+          year?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "budget_details_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "establishments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "budget_details_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpi_daily"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "budget_details_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_operating_account"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "budget_details_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_revenue_calendar"
+            referencedColumns: ["establishment_id"]
+          },
+        ]
+      }
       budget_months: {
         Row: {
           amount_ht: number
@@ -5122,7 +5197,7 @@ export type Database = {
       revenue_history_annual: {
         Row: {
           establishment_id: string
-          revenue_ttc: number
+          revenue_ht: number
           room_nights: number
           segment: string
           source: string
@@ -5131,7 +5206,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           establishment_id: string
-          revenue_ttc: number
+          revenue_ht: number
           room_nights: number
           segment: string
           source: string
@@ -5139,7 +5214,7 @@ export type Database = {
         }
         Update: {
           establishment_id?: string
-          revenue_ttc?: number
+          revenue_ht?: number
           room_nights?: number
           segment?: string
           source?: string
@@ -5272,7 +5347,8 @@ export type Database = {
           establishment_id: string
           month: number
           notes: string | null
-          target_ttc: number
+          target_ht: number
+          target_room_nights: number | null
           year: number
         }
         ComputedFields: never
@@ -5280,14 +5356,16 @@ export type Database = {
           establishment_id: string
           month: number
           notes?: string | null
-          target_ttc: number
+          target_ht: number
+          target_room_nights?: number | null
           year: number
         }
         Update: {
           establishment_id?: string
           month?: number
           notes?: string | null
-          target_ttc?: number
+          target_ht?: number
+          target_room_nights?: number | null
           year?: number
         }
         Relationships: [
@@ -6803,6 +6881,18 @@ export type Database = {
           status_reason: string
           stay_date: string
           weekend: boolean
+        }[]
+      }
+      rate_history: {
+        Args: { p_date: string }
+        Returns: {
+          action: string
+          actor: string
+          new_price: number
+          occurred_at: string
+          old_price: number
+          rate_plan: string
+          source: string
         }[]
       }
       recompute_invoice: { Args: { p_inv: string }; Returns: undefined }
