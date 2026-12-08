@@ -69,6 +69,8 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
   const [balance, setBalance] = useState<Views<'v_reservation_balance'> | null>(null)
   const [payments, setPayments] = useState<(Tables<'payments'> & { payment_methods: { name: string } | null })[]>([])
   const [pay, setPay] = useState({ method: '', amount: '', reference: '' })
+  const [charges, setCharges] = useState<{ id: string; label: string; nature: string; quantity: number; unit_price_ttc: number; vat_rate: number; invoiced_in: string | null }[]>([])
+  const [extra, setExtra] = useState({ label: '', nature: 'restauration', quantity: '1', price: '', vat: '10' })
 
   const nights = Math.max(0, diffDays(arrival, departure))
   const total = nights * (Number(rate) || 0)
@@ -166,6 +168,8 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
       supabase.from('v_reservation_balance').select('*').eq('reservation_id', id).maybeSingle(),
       supabase.from('payments').select('*, payment_methods(name)').eq('reservation_id', id).order('received_on'),
     ])
+    const ch = await supabase.from('reservation_charges').select('id, label, nature, quantity, unit_price_ttc, vat_rate, invoiced_in').eq('reservation_id', id).order('created_at')
+    setCharges((ch.data ?? []) as typeof charges)
     const inv = await supabase.from('invoices').select('id, number, kind, status, total_ttc').eq('reservation_id', id).order('created_at')
     setInvoices(inv.data ?? [])
     setBalance(b.data ?? null)
@@ -247,6 +251,25 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
     if (e) { setError(humanError(e)); return }
     setPay({ method: '', amount: '', reference: '' })
     await loadMoney(reservationId)
+  }
+
+  // Extras (dîner, boissons…) : repris sur la facture du séjour
+  async function addExtra() {
+    if (!reservationId) return
+    const quantity = Number(extra.quantity.replace(',', '.')), price = Number(extra.price.replace(',', '.'))
+    if (!extra.label.trim() || !(quantity > 0) || !(price > 0)) { setError("Indiquez le libellé, la quantité et le prix TTC de l'extra."); return }
+    setBusy(true); setError(null)
+    const { error: e } = await supabase.from('reservation_charges').insert({ reservation_id: reservationId, label: extra.label.trim(),
+      nature: extra.nature as never, quantity, unit_price_ttc: price, vat_rate: Number(extra.vat) })
+    setBusy(false)
+    if (e) { setError(humanError(e)); return }
+    setExtra({ ...extra, label: '', quantity: '1', price: '' })
+    await loadMoney(reservationId)
+  }
+  async function removeExtra(id: string) {
+    if (!reservationId || !confirm('Supprimer cet extra ?')) return
+    const { error: e } = await supabase.from('reservation_charges').delete().eq('id', id)
+    if (e) setError(humanError(e)); else await loadMoney(reservationId)
   }
 
   // Facture du séjour : brouillon créé ici, vérifié puis émis dans « Devis et factures »
@@ -459,6 +482,38 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
               <Button variant="secondary" onClick={() => void addPayment()} busy={busy}>Ajouter</Button>
             </div>
           )}
+          <div className="mt-4 rounded-md bg-white p-3 text-sm">
+            <div className="mb-2 font-medium">Extras et taxe de séjour</div>
+            {charges.length === 0 ? <p className="text-nuit/50">Aucun extra.</p> : (
+              <ul className="divide-y divide-beige-200">
+                {charges.map((c) => (
+                  <li key={c.id} className="flex items-center justify-between gap-2 py-1.5">
+                    <span>{c.label}{c.nature !== 'taxe_sejour' && Number(c.quantity) !== 1 ? ` × ${Number(c.quantity)}` : ''}{c.invoiced_in && <span className="text-xs text-nuit/50"> · facturé</span>}</span>
+                    <span className="flex items-center gap-2">{fmtEur(Math.round(Number(c.quantity) * Number(c.unit_price_ttc) * 100) / 100)}
+                      {can('billing.write') && !c.invoiced_in && c.nature !== 'taxe_sejour' && <button type="button" className="text-xs text-rose-700 underline" onClick={() => void removeExtra(c.id)}>retirer</button>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {can('billing.write') && (
+              <div className="mt-2 grid gap-2 sm:grid-cols-6">
+                <input className="input sm:col-span-2" placeholder="Extra (dîner, champagne…)" value={extra.label} onChange={(e) => setExtra({ ...extra, label: e.target.value })} />
+                <select className="input" value={extra.nature} onChange={(e) => setExtra({ ...extra, nature: e.target.value, vat: e.target.value === 'boissons' ? '20' : '10' })}>
+                  <option value="restauration">Repas</option><option value="petit_dejeuner">Petit-déjeuner</option><option value="boissons">Boissons</option>
+                  <option value="activite">Activité</option><option value="prestation">Prestation</option><option value="frais">Frais</option>
+                </select>
+                <input className="input" placeholder="Qté" inputMode="decimal" value={extra.quantity} onChange={(e) => setExtra({ ...extra, quantity: e.target.value })} />
+                <input className="input" placeholder="PU TTC (€)" inputMode="decimal" value={extra.price} onChange={(e) => setExtra({ ...extra, price: e.target.value })} />
+                <div className="flex gap-2">
+                  <select className="input" title="TVA" value={extra.vat} onChange={(e) => setExtra({ ...extra, vat: e.target.value })}>
+                    <option value="10">10 %</option><option value="20">20 %</option><option value="5.5">5,5 %</option><option value="0">0 %</option>
+                  </select>
+                  <Button variant="secondary" busy={busy} onClick={() => void addExtra()}>+</Button>
+                </div>
+              </div>
+            )}
+          </div>
           <div className="mt-4 rounded-md bg-white p-3 text-sm">
             <div className="mb-2 flex items-center justify-between"><span className="font-medium">Factures</span>
               {can('billing.write') && invoices.filter((i) => i.kind === 'facture').length <= invoices.filter((i) => i.kind === 'avoir').length && (

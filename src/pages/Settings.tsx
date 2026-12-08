@@ -494,7 +494,7 @@ function AutomationSettings() {
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase tracking-wide text-nuit/55"><tr><th className="py-2">Active</th><th>Alerte</th><th>Pour</th><th>Réglage</th></tr></thead>
             <tbody className="divide-y divide-beige-200">
-              {d.data.settings.filter((x) => x.code !== 'assistant_ia' && x.code !== 'conservation_donnees').map((x) => {
+              {d.data.settings.filter((x) => x.code !== 'assistant_ia' && x.code !== 'conservation_donnees' && x.code !== 'taxe_sejour').map((x) => {
                 const info = AUTOMATIONS[x.code]
                 const params = (x.params ?? {}) as Record<string, number>
                 return (
@@ -511,6 +511,8 @@ function AutomationSettings() {
           </table>
         )}
       </Card>
+
+      {(() => { const r = d.data?.settings.find((x) => x.code === 'taxe_sejour'); return r ? <TouristTaxCard row={r} onPatch={(p) => void patch('taxe_sejour', p)} /> : null })()}
 
       {can('gdpr.manage') && (() => { const r = d.data?.settings.find((x) => x.code === 'conservation_donnees'); return r ? <RetentionCard row={r} onPatch={(p) => void patch('conservation_donnees', p)} /> : null })()}
 
@@ -711,6 +713,23 @@ function RetentionCard({ row, onPatch }: { row: { enabled: boolean; params: unkn
             {list.data.map((c) => <li key={c.id} className="flex justify-between py-1.5"><span>{c.name || '(sans nom)'} <span className="text-xs text-nuit/55">· {c.kind}</span></span><span className="text-xs text-nuit/55">dernière activité {new Date(c.last_activity).toLocaleDateString('fr-FR')}</span></li>)}
           </ul>
         ))}
+      </div>
+    </Card>
+  )
+}
+
+// Taxe de séjour : tarif par adulte et par nuit, ajouté automatiquement aux séjours
+function TouristTaxCard({ row, onPatch }: { row: { enabled: boolean; params: unknown }; onPatch: (p: { enabled?: boolean; params?: Record<string, unknown> }) => void }) {
+  const params = (row.params ?? {}) as Record<string, number>
+  const [rate, setRate] = useState(String(params.tarif ?? ''))
+  return (
+    <Card title="Taxe de séjour">
+      <div className="space-y-3 text-sm">
+        <label className="flex items-center gap-2 font-medium"><input type="checkbox" checked={row.enabled} onChange={(e) => onPatch({ enabled: e.target.checked })} /> Ajouter automatiquement la taxe de séjour aux séjours</label>
+        <label className="flex items-center gap-2">Tarif par adulte et par nuit (taxes départementale et régionale comprises)
+          <input className="input w-24 py-1" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)}
+            onBlur={() => { const v = Number(rate.replace(',', '.')); if (v >= 0 && v !== params.tarif) onPatch({ params: { ...params, tarif: v } }) }} /> €</label>
+        <p className="text-xs text-nuit/60">Calcul : adultes × nuits × tarif ; les mineurs sont exonérés. La ligne apparaît dans la réservation (Extras et taxe de séjour) dès qu'elle est confirmée, se met à jour si les dates ou le nombre d'adultes changent, puis figure sur la facture, sans TVA. Tarif à vérifier sur la délibération de votre collectivité. À l'activation ou au changement de tarif, les séjours en cours et à venir sont mis à jour.</p>
       </div>
     </Card>
   )

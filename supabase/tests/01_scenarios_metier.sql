@@ -488,5 +488,34 @@ reset role;
 select set_config('request.jwt.claims', '', false);
 delete from auth.mfa_factors;
 
+-- ---------------------------------------------------------------------
+-- Taxe de séjour automatique
+-- ---------------------------------------------------------------------
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+create temp table t_ts as select public.save_reservation(jsonb_build_object('establishment_id', (select est from ctx),
+  'channel_id', (select id from public.reservation_channels where code = 'direct'), 'status', 'confirmee', 'adults', 2, 'children', 1,
+  'arrival_date', current_date + 700, 'departure_date', current_date + 703, 'room_type_id', (select id from public.room_types where code = 'TEST'),
+  'nightly_rate_ttc', 200, 'guest', jsonb_build_object('last_name', 'Taxe'))) as res;
+select pg_temp.ok((select count(*) = 0 from public.reservation_charges where reservation_id = (select res from t_ts) and nature = 'taxe_sejour'), 'Taxe de séjour désactivée : aucune ligne');
+update public.automation_settings set enabled = true, params = '{"tarif": 1.05}' where code = 'taxe_sejour';
+select pg_temp.ok((select quantity = 6 and unit_price_ttc = 1.05 from public.reservation_charges where reservation_id = (select res from t_ts) and nature = 'taxe_sejour'), 'Activation : 2 adultes × 3 nuits (enfant exonéré)');
+select pg_temp.ok((select total_ttc = 606.30 from public.v_reservation_balance where reservation_id = (select res from t_ts)), 'Solde du séjour = 600 + 6,30 de taxe');
+update public.reservations set adults = 3 where id = (select res from t_ts);
+select pg_temp.ok((select quantity = 9 from public.reservation_charges where reservation_id = (select res from t_ts) and nature = 'taxe_sejour'), 'Changement du nombre d''adultes : taxe recalculée');
+create temp table t_ts_inv as select public.create_invoice_from_reservation((select res from t_ts)) as id;
+select pg_temp.ok((select total_ttc = 609.45 from public.invoices where id = (select id from t_ts_inv)), 'Facture = 600 + 9,45 de taxe');
+select pg_temp.ok((select vat_rate = 0 and line_ttc = 9.45 from public.invoice_items where invoice_id = (select id from t_ts_inv) and nature = 'taxe_sejour'), 'Taxe sur la facture, sans TVA');
+update public.reservations set adults = 1 where id = (select res from t_ts);
+select pg_temp.ok((select count(*) = 1 and min(quantity) = 9 from public.reservation_charges where reservation_id = (select res from t_ts) and nature = 'taxe_sejour'), 'Taxe facturée : plus modifiée');
+create temp table t_ts2 as select public.save_reservation(jsonb_build_object('establishment_id', (select est from ctx),
+  'channel_id', (select id from public.reservation_channels where code = 'direct'), 'status', 'confirmee', 'adults', 2,
+  'arrival_date', current_date + 710, 'departure_date', current_date + 712, 'room_type_id', (select id from public.room_types where code = 'TEST'),
+  'nightly_rate_ttc', 200, 'guest', jsonb_build_object('last_name', 'Annule'))) as res;
+update public.reservations set status = 'annulee' where id = (select res from t_ts2);
+select pg_temp.ok((select count(*) = 0 from public.reservation_charges where reservation_id = (select res from t_ts2) and nature = 'taxe_sejour'), 'Séjour annulé : taxe retirée');
+select pg_temp.fails(format('delete from public.reservation_charges where reservation_id = %L', (select res from t_ts)), 'déjà sur une facture', 'Extra facturé : suppression refusée');
+reset role;
+update public.automation_settings set enabled = false where code = 'taxe_sejour';
+
 \o
 \echo 'TOUS LES SCÉNARIOS SONT PASSÉS'
