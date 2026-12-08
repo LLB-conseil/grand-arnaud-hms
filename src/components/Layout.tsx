@@ -8,30 +8,31 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 
-export interface NavItem { to: string; label: string; icon: typeof LayoutDashboard; perm: string; ready: boolean; anyPerm?: string[] }
+export interface NavItem { to: string; label: string; icon: typeof LayoutDashboard; perm: string; ready: boolean; anyPerm?: string[]; section?: string }
 
 export const canSee = (n: NavItem, can: (p: string) => boolean) => can(n.perm) || (n.anyPerm ?? []).some(can)
 
-// Ordre du cahier des charges (section 11). `ready` = module livré dans cette version.
+// Menu rangé par métier ; l'ordre des parties suit celui de la journée
+const RES = 'Réservations individuelles', COM = 'Commercial et groupes', RM = 'Revenue management', RES_FIN = 'Résultats'
 export const NAV: NavItem[] = [
   { to: '/', label: 'Tableau de bord', icon: LayoutDashboard, perm: 'staff.basic', ready: true },
-  { to: '/reservations', label: 'Réservations', icon: CalendarDays, perm: 'reservations.read', ready: true },
-  { to: '/planning', label: 'Planning chambres', icon: BedDouble, perm: 'reservations.read', ready: true },
-  { to: '/clients', label: 'Clients', icon: Users, perm: 'guests.read', ready: true },
-  { to: '/rooming-lists', label: 'Rooming lists', icon: ListChecks, perm: 'reservations.read', ready: true },
-  { to: '/menage', label: 'Ménage', icon: Sparkles, perm: 'housekeeping.read', ready: true },
-  { to: '/maintenance', label: 'Maintenance', icon: Wrench, perm: 'maintenance.read', ready: true },
-  { to: '/mariages', label: 'Mariages', icon: Heart, perm: 'events.read', ready: true },
-  { to: '/seminaires', label: 'Séminaires', icon: Briefcase, perm: 'events.read', ready: true },
-  { to: '/crm', label: 'CRM commercial', icon: Contact, perm: 'crm.read', ready: true },
-  { to: '/devis-factures', label: 'Devis et factures', icon: FileText, perm: 'quotes.read', ready: true, anyPerm: ['billing.read'] },
-  { to: '/planning-salles', label: 'Planning des salles', icon: CalendarRange, perm: 'events.read', ready: true },
-  { to: '/fiches-fonction', label: 'Fiches de fonction', icon: ClipboardList, perm: 'function_sheets.read', ready: true },
-  { to: '/revenue', label: 'Revenue Management', icon: TrendingUp, perm: 'revenue.read', ready: true },
-  { to: '/factures-fournisseurs', label: 'Factures fournisseurs', icon: Receipt, perm: 'finance.read', ready: true },
-  { to: '/compte-exploitation', label: "Compte d'exploitation", icon: PieChart, perm: 'finance.read', ready: true },
-  { to: '/rapports', label: 'Rapports', icon: BarChart3, perm: 'reports.read', ready: true },
-  { to: '/parametres', label: 'Paramètres', icon: Settings, perm: 'settings.admin', ready: true, anyPerm: ['catalog.write'] },
+  { to: '/reservations', label: 'Réservations', icon: CalendarDays, perm: 'reservations.read', ready: true, section: RES },
+  { to: '/planning', label: 'Planning chambres', icon: BedDouble, perm: 'reservations.read', ready: true, section: RES },
+  { to: '/clients', label: 'Clients', icon: Users, perm: 'guests.read', ready: true, section: RES },
+  { to: '/menage', label: 'Ménage', icon: Sparkles, perm: 'housekeeping.read', ready: true, section: RES },
+  { to: '/maintenance', label: 'Maintenance', icon: Wrench, perm: 'maintenance.read', ready: true, section: RES },
+  { to: '/crm', label: 'CRM commercial', icon: Contact, perm: 'crm.read', ready: true, section: COM },
+  { to: '/mariages', label: 'Mariages', icon: Heart, perm: 'events.read', ready: true, section: COM },
+  { to: '/seminaires', label: 'Séminaires', icon: Briefcase, perm: 'events.read', ready: true, section: COM },
+  { to: '/planning-salles', label: 'Planning des salles', icon: CalendarRange, perm: 'events.read', ready: true, section: COM },
+  { to: '/fiches-fonction', label: 'Fiches de fonction', icon: ClipboardList, perm: 'function_sheets.read', ready: true, section: COM },
+  { to: '/rooming-lists', label: 'Rooming lists', icon: ListChecks, perm: 'reservations.read', ready: true, section: COM },
+  { to: '/devis-factures', label: 'Devis et factures', icon: FileText, perm: 'quotes.read', ready: true, anyPerm: ['billing.read'], section: COM },
+  { to: '/revenue', label: 'Tarifs et prévisions', icon: TrendingUp, perm: 'revenue.read', ready: true, section: RM },
+  { to: '/rapports', label: 'Rapports', icon: BarChart3, perm: 'reports.read', ready: true, section: RES_FIN },
+  { to: '/compte-exploitation', label: "Compte d'exploitation", icon: PieChart, perm: 'finance.read', ready: true, section: RES_FIN },
+  { to: '/factures-fournisseurs', label: 'Factures fournisseurs', icon: Receipt, perm: 'finance.read', ready: true, section: RES_FIN },
+  { to: '/parametres', label: 'Paramètres', icon: Settings, perm: 'settings.admin', ready: true, anyPerm: ['catalog.write'], section: '' },
 ]
 
 export function Layout() {
@@ -52,7 +53,12 @@ export function Layout() {
 
   const nav = (
     <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-3">
-      {items.map(({ to, label, icon: Icon, ready }) => (
+      {items.map(({ to, label, icon: Icon, ready, section }, i) => (
+        <div key={to}>
+        {section !== undefined && section !== items[i - 1]?.section && (
+          section ? <div className="px-3 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-[0.18em] text-or-light/80">{section}</div>
+                  : <div className="mx-3 my-3 border-t border-white/10" />
+        )}
         <NavLink
           key={to} to={to} end={to === '/'} onClick={() => setOpen(false)}
           className={({ isActive }) =>
@@ -63,6 +69,7 @@ export function Layout() {
           <span className="flex-1">{label}</span>
           {!ready && <span className="rounded bg-white/10 px-1.5 text-[10px] uppercase tracking-wide text-ivoire/50">bientôt</span>}
         </NavLink>
+        </div>
       ))}
     </nav>
   )
