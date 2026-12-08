@@ -13,14 +13,14 @@ export interface NavItem { to: string; label: string; icon: typeof LayoutDashboa
 export const canSee = (n: NavItem, can: (p: string) => boolean) => can(n.perm) || (n.anyPerm ?? []).some(can)
 
 // Menu rangé par métier ; l'ordre des parties suit celui de la journée
-const RES = 'Réservations individuelles', COM = 'Commercial et groupes', RM = 'Revenue management', RES_FIN = 'Résultats'
+const RES = 'Réservations individuelles', OPS = 'Ménage et maintenance', COM = 'Commercial et groupes', RM = 'Revenue management', RES_FIN = 'Résultats'
 export const NAV: NavItem[] = [
   { to: '/', label: 'Tableau de bord', icon: LayoutDashboard, perm: 'staff.basic', ready: true },
   { to: '/reservations', label: 'Réservations', icon: CalendarDays, perm: 'reservations.read', ready: true, section: RES },
   { to: '/planning', label: 'Planning chambres', icon: BedDouble, perm: 'reservations.read', ready: true, section: RES },
   { to: '/clients', label: 'Clients', icon: Users, perm: 'guests.read', ready: true, section: RES },
-  { to: '/menage', label: 'Ménage', icon: Sparkles, perm: 'housekeeping.read', ready: true, section: RES },
-  { to: '/maintenance', label: 'Maintenance', icon: Wrench, perm: 'maintenance.read', ready: true, section: RES },
+  { to: '/menage', label: 'Ménage', icon: Sparkles, perm: 'housekeeping.read', ready: true, section: OPS },
+  { to: '/maintenance', label: 'Maintenance', icon: Wrench, perm: 'maintenance.read', ready: true, section: OPS },
   { to: '/crm', label: 'CRM commercial', icon: Contact, perm: 'crm.read', ready: true, section: COM },
   { to: '/mariages', label: 'Mariages', icon: Heart, perm: 'events.read', ready: true, section: COM },
   { to: '/seminaires', label: 'Séminaires', icon: Briefcase, perm: 'events.read', ready: true, section: COM },
