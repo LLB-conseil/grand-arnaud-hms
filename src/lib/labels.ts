@@ -12,12 +12,15 @@ export const RESERVATION_STATUS: Record<Enums<'reservation_status'>, { label: st
 
 export const HK_STATUS: Record<Enums<'hk_status'>, { label: string; cls: string }> = {
   a_nettoyer: { label: 'À nettoyer', cls: 'bg-amber-100 text-amber-800 border-amber-300' },
-  en_cours:   { label: 'En cours',   cls: 'bg-sky-100 text-sky-800 border-sky-300' },
-  nettoyee:   { label: 'Nettoyée',   cls: 'bg-teal-100 text-teal-800 border-teal-300' },
-  controlee:  { label: 'Contrôlée',  cls: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
-  prete:      { label: 'Prête',      cls: 'bg-emerald-600 text-white border-emerald-700' },
-  bloquee:    { label: 'Bloquée',    cls: 'bg-rose-600 text-white border-rose-700' },
+  en_cours:   { label: 'En nettoyage',   cls: 'bg-sky-100 text-sky-800 border-sky-300' },
+  nettoyee:   { label: 'Contrôle nécessaire',   cls: 'bg-teal-100 text-teal-800 border-teal-300' },
+  controlee:  { label: 'Propre (contrôlée)',  cls: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
+  prete:      { label: 'Propre',      cls: 'bg-emerald-600 text-white border-emerald-700' },
+  bloquee:    { label: 'Hors service',    cls: 'bg-rose-600 text-white border-rose-700' },
 }
+
+/** Statuts proposés au personnel (ordre du travail). */
+export const HK_CHOICES: Enums<'hk_status'>[] = ['a_nettoyer', 'en_cours', 'nettoyee', 'prete', 'bloquee']
 
 export const TICKET_STATUS: Record<Enums<'ticket_status'>, string> = {
   a_traiter: 'À traiter', en_cours: 'En cours', en_attente: 'En attente', termine: 'Terminé',

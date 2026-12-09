@@ -5692,6 +5692,48 @@ export type Database = {
           },
         ]
       }
+      room_status_history: {
+        Row: {
+          changed_at: string
+          changed_by: string | null
+          from_status: Database["public"]["Enums"]["hk_status"] | null
+          id: number
+          note: string | null
+          room_id: string
+          source: string
+          to_status: Database["public"]["Enums"]["hk_status"]
+        }
+        ComputedFields: never
+        Insert: {
+          changed_at?: string
+          changed_by?: string | null
+          from_status?: Database["public"]["Enums"]["hk_status"] | null
+          id?: never
+          note?: string | null
+          room_id: string
+          source?: string
+          to_status: Database["public"]["Enums"]["hk_status"]
+        }
+        Update: {
+          changed_at?: string
+          changed_by?: string | null
+          from_status?: Database["public"]["Enums"]["hk_status"] | null
+          id?: never
+          note?: string | null
+          room_id?: string
+          source?: string
+          to_status?: Database["public"]["Enums"]["hk_status"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "room_status_history_room_id_fkey"
+            columns: ["room_id"]
+            isOneToOne: false
+            referencedRelation: "rooms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       room_types: {
         Row: {
           active: boolean
@@ -7069,6 +7111,17 @@ export type Database = {
         Args: { p_date: string; p_room_type: string }
         Returns: number
       }
+      room_status_log: {
+        Args: { p_limit?: number; p_room: string }
+        Returns: {
+          changed_at: string
+          from_status: Database["public"]["Enums"]["hk_status"]
+          note: string
+          source: string
+          to_status: Database["public"]["Enums"]["hk_status"]
+          who: string
+        }[]
+      }
       rooms_sold: {
         Args: { p_date: string; p_room_type: string }
         Returns: number
@@ -7080,6 +7133,15 @@ export type Database = {
       run_automations_now: { Args: Record<PropertyKey, never>; Returns: Json }
       run_daily_automations: { Args: { p_est: string }; Returns: Json }
       save_reservation: { Args: { p: Json }; Returns: string }
+      set_room_status: {
+        Args: {
+          p_date?: string
+          p_note?: string
+          p_room: string
+          p_status: Database["public"]["Enums"]["hk_status"]
+        }
+        Returns: undefined
+      }
       spread_budget: {
         Args: { p_budget: string; p_weights?: number[] }
         Returns: undefined

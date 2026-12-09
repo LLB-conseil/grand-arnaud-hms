@@ -645,5 +645,35 @@ reset role;
 select pg_temp.ok(public.auto_close_previous_day() = 1, 'Clôture automatique de la veille');
 select pg_temp.ok((select automatic from public.day_closures where business_date = current_date - 1 and status = 'cloturee'), 'Clôture automatique tracée');
 
+-- ---------------------------------------------------------------------
+-- Statuts ménage : changement manuel, historique, cohérence occupation / propreté
+-- ---------------------------------------------------------------------
+reset role;
+create temp table t_hk as select r.id room from public.rooms r where r.number = '3';
+grant select on t_hk to authenticated;
+update public.profiles set active = true where id = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select public.set_room_status((select room from t_hk), 'en_cours', 'début du ménage');
+select pg_temp.ok((select hk_status = 'en_cours' from public.room_status where room_id = (select room from t_hk)), 'Ménage : statut modifié manuellement (En nettoyage)');
+select public.set_room_status((select room from t_hk), 'nettoyee');
+select public.set_room_status((select room from t_hk), 'bloquee', 'odeur de tabac');
+select public.set_room_status((select room from t_hk), 'prete');
+select pg_temp.ok((select hk_status = 'prete' from public.room_status where room_id = (select room from t_hk)), 'Ménage : sortie manuelle du statut Hors service');
+select pg_temp.ok((select count(*) = 4 from public.room_status_log((select room from t_hk))), 'Ménage : 4 changements historisés');
+select pg_temp.ok((select source = 'manuel' and who is not null and note = 'odeur de tabac' from public.room_status_log((select room from t_hk)) where to_status = 'bloquee'), 'Historique : source, personne et motif conservés');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+select public.set_room_status((select room from t_hk), 'a_nettoyer');
+select pg_temp.ok((select hk_status = 'a_nettoyer' from public.room_status where room_id = (select room from t_hk)), 'Réception : peut aussi changer le statut');
+reset role;
+insert into public.housekeeping_tasks (room_id, task_date, kind) select room, current_date, 'controle' from t_hk;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select public.set_room_status((select room from t_hk), 'prete');
+select pg_temp.ok((select status = 'controle' from public.housekeeping_tasks where room_id = (select room from t_hk) and task_date = current_date), 'Tâche du jour alignée sur le statut manuel');
+update public.housekeeping_tasks set status = 'en_cours' where room_id = (select room from t_hk) and task_date = current_date;
+select pg_temp.ok((select source = 'tache' from public.room_status_log((select room from t_hk), 1)), 'Changement par tâche historisé comme « tâche »');
+select pg_temp.ok((select occupied = false from public.room_status where room_id = (select room from t_hk)), 'Occupation inchangée par le statut de propreté');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');
+
 \o
 \echo 'TOUS LES SCÉNARIOS SONT PASSÉS'

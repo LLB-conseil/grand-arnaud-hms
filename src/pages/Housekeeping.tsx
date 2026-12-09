@@ -5,10 +5,14 @@ import { useAuth } from '../lib/auth'
 import { humanError } from '../lib/errors'
 import { must, useData } from '../lib/useData'
 import { addDays, fmtDayLong, todayISO } from '../lib/format'
-import { HK_STATUS } from '../lib/labels'
+import { HK_CHOICES, HK_STATUS } from '../lib/labels'
+import { fmtDateTime } from '../lib/events'
 import { Button, ErrorBox, Field, Loading, Modal, PageHeader } from '../components/ui'
 
 type TaskStatus = Enums<'task_status'>
+type HkStatus = Enums<'hk_status'>
+type LogRow = { changed_at: string; from_status: HkStatus | null; to_status: HkStatus; source: string; note: string | null; who: string | null }
+const SOURCE: Record<string, string> = { manuel: 'manuel', tache: 'tâche ménage', maintenance: 'maintenance', automatique: 'automatique' }
 
 const NEXT: Partial<Record<TaskStatus, { to: TaskStatus; label: string }>> = {
   a_faire: { to: 'en_cours', label: 'Commencer' },
@@ -26,7 +30,7 @@ export default function Housekeeping() {
   const [error, setError] = useState<string | null>(null)
   const [issue, setIssue] = useState<{ roomId: string; label: string } | null>(null)
   const [issueText, setIssueText] = useState({ title: '', priority: 'normale', block: false })
-  const [checklist, setChecklist] = useState<{ taskId: string; label: string; items: { label: string; done: boolean }[]; comment: string } | null>(null)
+  const [checklist, setChecklist] = useState<{ taskId: string | null; roomId: string; label: string; items: { label: string; done: boolean }[]; comment: string; status: HkStatus; initial: HkStatus; log: LogRow[] } | null>(null)
 
   const board = useData(async () => must(await supabase.rpc('housekeeping_board', { p_date: day })), [day],
     ['housekeeping_tasks', 'room_status', 'room_allocations'])
@@ -38,16 +42,41 @@ export default function Housekeeping() {
     if (error) setError(humanError(error)); else void board.reload()
   }
 
-  async function openChecklist(taskId: string, label: string) {
-    const { data, error } = await supabase.from('housekeeping_tasks').select('checklist, comment').eq('id', taskId).single()
-    if (error) { setError(humanError(error)); return }
-    const raw = (data.checklist as { label: string; done: boolean }[] | null) ?? []
-    setChecklist({ taskId, label, items: raw.length ? raw : DEFAULT_CHECKLIST.map((l) => ({ label: l, done: false })), comment: data.comment ?? '' })
+  async function openChecklist(roomId: string, taskId: string | null, label: string, status: HkStatus) {
+    let items = DEFAULT_CHECKLIST.map((l) => ({ label: l, done: false })); let comment = ''
+    if (taskId) {
+      const { data, error } = await supabase.from('housekeeping_tasks').select('checklist, comment').eq('id', taskId).single()
+      if (error) { setError(humanError(error)); return }
+      const raw = (data.checklist as { label: string; done: boolean }[] | null) ?? []
+      if (raw.length) items = raw
+      comment = data.comment ?? ''
+    }
+    const log = await supabase.rpc('room_status_log', { p_room: roomId, p_limit: 10 })
+    setChecklist({ taskId, roomId, label, items, comment, status, initial: status, log: (log.data ?? []) as LogRow[] })
+  }
+
+  function setStatus(roomId: string, status: HkStatus) {
+    void act(`st-${roomId}`, supabase.rpc('set_room_status', { p_room: roomId, p_status: status, p_date: day }))
+  }
+
+  async function saveChecklist() {
+    if (!checklist) return
+    setBusy('cl'); setError(null)
+    if (checklist.taskId) {
+      const r = await supabase.from('housekeeping_tasks').update({ checklist: checklist.items, comment: checklist.comment || null }).eq('id', checklist.taskId)
+      if (r.error) { setBusy(null); setError(humanError(r.error)); return }
+    }
+    if (checklist.status !== checklist.initial) {
+      const r = await supabase.rpc('set_room_status', { p_room: checklist.roomId, p_status: checklist.status, p_note: checklist.comment || undefined, p_date: day })
+      if (r.error) { setBusy(null); setError(humanError(r.error)); return }
+    }
+    setBusy(null); setChecklist(null); void board.reload()
   }
 
   const rows = board.data ?? []
   const counts = rows.reduce<Record<string, number>>((acc, r) => { acc[r.hk_status] = (acc[r.hk_status] ?? 0) + 1; return acc }, {})
   const canWrite = can('housekeeping.write')
+  const canStatus = canWrite || can('reservations.write')
 
   return (
     <>
@@ -71,7 +100,13 @@ export default function Housekeeping() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="font-serif text-xl font-semibold">{r.room_name || r.room_number}</div>
-                    <span className={`mt-1 inline-block rounded border px-2 py-0.5 text-xs ${st.cls}`}>{st.label}</span>
+                    {canStatus ? (
+                      <select aria-label="Statut de la chambre" disabled={busy === `st-${r.room_id}`} className={`mt-1 rounded border px-2 py-1 text-xs font-medium ${st.cls}`}
+                        value={r.hk_status} onChange={(e) => setStatus(r.room_id, e.target.value as HkStatus)}>
+                        {[...new Set([...HK_CHOICES, r.hk_status])].map((k) => <option key={k} value={k} className="bg-white text-nuit">{HK_STATUS[k].label}</option>)}
+                      </select>
+                    ) : <span className={`mt-1 inline-block rounded border px-2 py-0.5 text-xs ${st.cls}`}>{st.label}</span>}
+                    <div className="mt-1 text-xs text-nuit/55">{r.occupied ? 'Occupée' : 'Libre'}</div>
                   </div>
                   {r.priority === 1 && r.task_status !== 'controle' && <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Prioritaire</span>}
                 </div>
@@ -81,21 +116,21 @@ export default function Housekeeping() {
                   {r.stayover && <li className="flex items-center gap-1.5"><Moon size={14} /> Recouche (client en séjour)</li>}
                   {r.out_of_order && <li className="flex items-center gap-1.5 text-rose-700"><AlertTriangle size={14} /> Hors service (maintenance)</li>}
                 </ul>
-                {canWrite && (
+                {canStatus && (
                   <div className="mt-4 flex flex-wrap gap-2">
-                    {!r.task_id && !r.out_of_order && (
+                    {canWrite && !r.task_id && !r.out_of_order && (
                       <Button variant="secondary" busy={busy === r.room_id}
                         onClick={() => void act(r.room_id, supabase.from('housekeeping_tasks').insert({ room_id: r.room_id, task_date: day, kind: r.stayover ? 'recouche' : 'controle', priority: r.arrival_today ? 1 : 2 }))}>
                         Créer une tâche
                       </Button>
                     )}
-                    {r.task_id && next && (
+                    {canWrite && r.task_id && next && (
                       <Button className="flex-1 py-3 text-base" variant={next.to === 'controle' ? 'gold' : 'primary'} busy={busy === r.room_id}
                         onClick={() => void act(r.room_id, supabase.from('housekeeping_tasks').update({ status: next.to }).eq('id', r.task_id!))}>
                         {next.label}
                       </Button>
                     )}
-                    {r.task_id && <Button variant="secondary" onClick={() => void openChecklist(r.task_id!, r.room_name || r.room_number)}>Checklist</Button>}
+                    <Button variant="secondary" onClick={() => void openChecklist(r.room_id, r.task_id, r.room_name || r.room_number, r.hk_status)}>{r.task_id ? 'Checklist' : 'Statut et historique'}</Button>
                     {can('maintenance.write') && (
                       <Button variant="ghost" onClick={() => { setIssue({ roomId: r.room_id, label: r.room_name || r.room_number }); setIssueText({ title: '', priority: 'normale', block: false }) }}>
                         Signaler un problème
@@ -110,9 +145,15 @@ export default function Housekeeping() {
       )}
 
       <Modal open={!!checklist} title={`Checklist · ${checklist?.label ?? ''}`} onClose={() => setChecklist(null)}
-        footer={<Button busy={busy === 'cl'} onClick={() => checklist && void act('cl', supabase.from('housekeeping_tasks').update({ checklist: checklist.items, comment: checklist.comment || null }).eq('id', checklist.taskId)).then(() => setChecklist(null))}>Enregistrer</Button>}>
+        footer={<Button busy={busy === 'cl'} onClick={() => void saveChecklist()}>Enregistrer</Button>}>
         {checklist && (
           <div className="space-y-2">
+            <Field label="Statut de la chambre">
+              <select className="input" value={checklist.status} disabled={!canStatus} onChange={(e) => setChecklist({ ...checklist, status: e.target.value as HkStatus })}>
+                {[...new Set([...HK_CHOICES, checklist.initial])].map((k) => <option key={k} value={k}>{HK_STATUS[k].label}</option>)}
+              </select>
+            </Field>
+            {checklist.status === 'prete' && checklist.items.some((x) => !x.done) && checklist.taskId && <p className="text-xs text-amber-700">Des points de la checklist ne sont pas cochés.</p>}
             {checklist.items.map((it, i) => (
               <label key={it.label} className="flex items-center gap-3 rounded-md border border-beige-200 bg-white px-3 py-3 text-sm">
                 <input type="checkbox" className="h-5 w-5" checked={it.done}
@@ -121,6 +162,14 @@ export default function Housekeeping() {
               </label>
             ))}
             <Field label="Commentaire"><textarea className="input" value={checklist.comment} onChange={(e) => setChecklist({ ...checklist, comment: e.target.value })} /></Field>
+            <div className="pt-2">
+              <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-nuit/55">Historique du statut</div>
+              {checklist.log.length === 0 ? <p className="text-xs text-nuit/55">Aucun changement enregistré.</p> : (
+                <ul className="space-y-1 text-xs text-nuit/75">
+                  {checklist.log.map((l, i) => <li key={i}>{fmtDateTime(l.changed_at)} · {l.from_status ? HK_STATUS[l.from_status].label : '—'} → <b>{HK_STATUS[l.to_status].label}</b> · {l.who ?? '—'} ({SOURCE[l.source] ?? l.source}){l.note ? ` · ${l.note}` : ''}</li>)}
+                </ul>
+              )}
+            </div>
           </div>
         )}
       </Modal>
