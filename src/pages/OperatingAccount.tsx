@@ -7,19 +7,22 @@ import { must, useData } from '../lib/useData'
 import { fmtEur } from '../lib/format'
 import { ACTIVITY_LABEL, MONTHS_SHORT, NATURE_LABEL, REVENUE_LINES, amountInput, downloadCsv, parseAmount } from '../lib/finance'
 import { Button, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Stat } from '../components/ui'
+import Portfolio from '../components/Portfolio'
 
-type Tab = 'compte' | 'ecritures' | 'budget' | 'categories'
+type Tab = 'compte' | 'portefeuille' | 'ecritures' | 'budget' | 'categories'
 type OA = Views<'v_operating_account'>
 type Cat = Tables<'expense_categories'>
 const thisYear = new Date().getFullYear()
+/** À partir d'octobre, le pilotage s'ouvre sur l'année budgétaire suivante. */
+const defaultYear = new Date().getMonth() >= 9 ? thisYear + 1 : thisYear
 const YEARS = [thisYear + 1, thisYear, thisYear - 1, thisYear - 2]
 const n = (v: unknown) => Number(v ?? 0)
 
 export default function OperatingAccount() {
   const { can } = useAuth()
   const [tab, setTab] = useState<Tab>('compte')
-  const [year, setYear] = useState(thisYear)
-  const tabs: [Tab, string, boolean][] = [['compte', "Compte d'exploitation", true], ['ecritures', 'Écritures manuelles', true], ['budget', 'Budget', true], ['categories', 'Catégories de charges', can('finance.write')]]
+  const [year, setYear] = useState(defaultYear)
+  const tabs: [Tab, string, boolean][] = [['compte', "Compte d'exploitation", true], ['portefeuille', 'Portefeuille et objectifs', true], ['ecritures', 'Écritures manuelles', true], ['budget', 'Budget', true], ['categories', 'Catégories de charges', can('finance.write')]]
   return (
     <>
       <PageHeader title="Compte d'exploitation" subtitle="Outil de pilotage (chiffre d'affaires facturé HT) – ne remplace pas la comptabilité de votre expert-comptable"
@@ -28,6 +31,7 @@ export default function OperatingAccount() {
         {tabs.filter((t) => t[2]).map(([k, l]) => <button key={k} onClick={() => setTab(k)} className={`rounded px-3 py-1.5 text-sm ${tab === k ? 'bg-nuit text-ivoire' : 'hover:bg-casse'}`}>{l}</button>)}
       </div>
       {tab === 'compte' && <Account year={year} />}
+      {tab === 'portefeuille' && <Portfolio year={year} />}
       {tab === 'ecritures' && <Entries year={year} />}
       {tab === 'budget' && <Budget year={year} />}
       {tab === 'categories' && <Categories />}
@@ -137,7 +141,7 @@ function Account({ year }: { year: number }) {
                     {r.real.map((v, i) => <td key={i} className="px-2">{cell(v)}</td>)}
                     <td className="px-3 font-semibold">{fmtEur(t)}</td>
                     {model.hasBudget && <><td className="px-3">{b === null ? '—' : fmtEur(b)}</td>
-                      <td className={`px-3 ${gap === null ? '' : gap < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{gap === null ? '—' : fmtEur(gap)}</td></>}
+                      <td className={`px-3 ${gap === null ? '' : gap < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{gap === null ? '—' : <>{fmtEur(gap)}{b ? <span className="ml-1 text-xs">({gap >= 0 ? '+' : ''}{Math.round((gap / Math.abs(b)) * 100)} %)</span> : null}</>}</td></>}
                     <td className="px-3 text-nuit/60">{fmtEur(sum(r.prev))}</td>
                   </tr>
                   {isOpen && r.children?.map((c) => (
@@ -301,7 +305,6 @@ function Budget({ year }: { year: number }) {
   const write = can('finance.write')
   return (
     <div className="space-y-5">
-    <BudgetWorkbook year={year} />
     <Card title={`Budget ${year}`} actions={write && <Button variant="secondary" onClick={() => setOpen(true)}><Plus size={15} /> Ajouter une ligne</Button>}>
       <p className="mb-3 text-sm text-nuit/60">Montants HT. Chaque ligne est répartie sur 12 mois (à plat ou selon une saisonnalité) ; chaque mois reste modifiable. Revenus prévus : {fmtEur(totals('revenu'))} · Charges prévues : {fmtEur(totals('charge'))} · Résultat prévu : {fmtEur(totals('revenu') - totals('charge'))}</p>
       <ErrorBox message={err ?? d.error} />
@@ -341,6 +344,7 @@ function Budget({ year }: { year: number }) {
         </div>
       </Modal>
     </Card>
+    <BudgetWorkbook year={year} />
     </div>
   )
 }
@@ -408,11 +412,13 @@ function BudgetWorkbook({ year }: { year: number }) {
     return [...m.values()].sort((a, b) => a.order - b.order)
   }, [d.data])
   const fmt = (v: number | null, unit: string) => v == null ? '' : unit === 'ratio' ? `${(v * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %` : unit === 'chambres_nuit' ? Math.round(v).toLocaleString('fr-FR') : unit === 'eur' ? v.toLocaleString('fr-FR', { maximumFractionDigits: 0 }) + ' €' : Math.round(v).toLocaleString('fr-FR')
-  const VERSIONS: [string, string][] = [['budget', `Budget ${year}`], ['cdr', 'Compte de résultat'], ['portefeuille', 'En portefeuille au 18/11/2026'], ['complement', 'Complément à conquérir'], ['realise', `Réalisé ${year - 1}`]]
+  const VERSIONS: [string, string][] = [['budget', `Détail du budget ${year}`], ['cdr', 'Compte de résultat 2025-2026'], ['portefeuille', 'Portefeuille figé au 18/11/2026'], ['complement', 'Complément figé au 18/11/2026'], ['realise', `Réalisé ${year - 1} importé`]]
+  const [shown, setShown] = useState(false)
   if (!d.loading && (d.data?.length ?? 0) === 0 && version === 'budget') return null
+  if (!shown) return <button type="button" className="text-sm text-nuit/60 underline" onClick={() => setShown(true)}>Afficher les archives (classeurs Excel importés, données 2025-2026 non utilisées comme référence)</button>
   return (
-    <Card title="Classeur budgétaire importé" actions={<div className="flex flex-wrap gap-1">{VERSIONS.map(([k, l]) => <button key={k} type="button" onClick={() => setVersion(k)} className={`rounded px-2 py-1 text-xs ${version === k ? 'bg-nuit text-ivoire' : 'border border-beige-300 hover:bg-casse'}`}>{l}</button>)}</div>}>
-      <p className="mb-3 text-sm text-nuit/60">Reprise fidèle du fichier {d.data?.[0]?.source ?? ''}.{version === 'cdr' ? ' Le résultat opérationnel du compte d\'exploitation ci-dessous correspond au résultat avant amortissements et charges financières.' : ''} Montants en € HT, nuitées en chambres-nuit. Les lignes de revenus du budget alimentent aussi le compte d'exploitation (tableau ci-dessous) et le Revenue management.</p>
+    <Card title="Archives – classeurs Excel importés" actions={<div className="flex flex-wrap gap-1">{VERSIONS.map(([k, l]) => <button key={k} type="button" onClick={() => setVersion(k)} className={`rounded px-2 py-1 text-xs ${version === k ? 'bg-nuit text-ivoire' : 'border border-beige-300 hover:bg-casse'}`}>{l}</button>)}</div>}>
+      <p className="mb-3 text-sm text-nuit/60">Archive en lecture seule : ces chiffres ne servent plus de référence. Le portefeuille et le complément à conquérir sont désormais calculés en temps réel (onglet Portefeuille et objectifs). Reprise fidèle du fichier {d.data?.[0]?.source ?? ''}.{version === 'cdr' ? ' Le résultat opérationnel du compte d\'exploitation ci-dessous correspond au résultat avant amortissements et charges financières.' : ''} Montants en € HT, nuitées en chambres-nuit.</p>
       {version === 'cdr' && d.data && d.data.length > 0 ? <CdrTable data={d.data} /> : d.loading && !d.data ? <Loading /> : rows.length === 0 ? <Empty>Aucune donnée pour cette version.</Empty> : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1100px] text-sm">

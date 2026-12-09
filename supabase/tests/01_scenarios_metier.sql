@@ -675,5 +675,36 @@ select pg_temp.ok((select occupied = false from public.room_status where room_id
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');
 
+-- ---------------------------------------------------------------------
+-- Portefeuille en temps réel
+-- ---------------------------------------------------------------------
+reset role;
+create temp table t_pf (d date, y int); insert into t_pf select current_date + 60, extract(year from current_date + 60)::int;
+grant select on t_pf to authenticated;
+create or replace function pg_temp.pf(p_stage text) returns numeric language sql as $$
+  select coalesce(sum(amount_ht), 0) from public.portfolio_lines((select y from t_pf)) where axis = 'hebergement' and stage = p_stage $$;
+grant execute on all functions in schema pg_temp to anon, authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+create temp table t_pf0 as select pg_temp.pf('confirme') c, pg_temp.pf('option') o, pg_temp.pf('realise') r;
+create temp table t_pfr as select public.save_reservation(jsonb_build_object('establishment_id', (select est from ctx),
+  'channel_id', (select id from public.reservation_channels where code = 'direct'), 'status', 'option', 'adults', 2,
+  'arrival_date', (select d from t_pf), 'departure_date', (select d from t_pf) + 2, 'room_type_id', (select id from public.room_types where code = 'TEST'),
+  'room_id', (select id from public.rooms where number = '2' limit 1), 'nightly_rate_ttc', 220, 'guest', jsonb_build_object('last_name', 'Portefeuille'))) as res;
+select pg_temp.ok(pg_temp.pf('option') - (select o from t_pf0) = 400, 'Portefeuille : option comptée en prévisionnel (2 × 200 € HT)');
+update public.reservations set status = 'confirmee' where id = (select res from t_pfr);
+select pg_temp.ok(pg_temp.pf('confirme') - (select c from t_pf0) = 400 and pg_temp.pf('option') = (select o from t_pf0), 'Portefeuille : confirmation → passe en confirmé, sans double compte');
+create temp table t_pfi as select public.create_invoice_from_reservation((select res from t_pfr)) id;
+select public.issue_invoice((select id from t_pfi));
+select pg_temp.ok(pg_temp.pf('confirme') = (select c from t_pf0), 'Portefeuille : facturé → sort du confirmé');
+select pg_temp.ok((select coalesce(sum(amount_ht), 0) from public.portfolio_lines(extract(year from current_date)::int) where stage = 'realise') > 0, 'Portefeuille : facture émise comptée en réalisé');
+create temp table t_pfa as select public.create_credit_note((select id from t_pfi), 'test portefeuille') id;
+select public.issue_invoice((select id from t_pfa));
+select pg_temp.ok(pg_temp.pf('confirme') - (select c from t_pf0) = 400, 'Portefeuille : facture annulée par avoir → redevient confirmé');
+update public.reservations set status = 'annulee', cancelled_at = now() where id = (select res from t_pfr);
+select pg_temp.ok(pg_temp.pf('confirme') = (select c from t_pf0), 'Portefeuille : annulation → retirée');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select pg_temp.fails($$select * from public.portfolio_lines(2027)$$, 'Droit', 'Ménage : pas d''accès au portefeuille');
+reset role;
+
 \o
 \echo 'TOUS LES SCÉNARIOS SONT PASSÉS'
