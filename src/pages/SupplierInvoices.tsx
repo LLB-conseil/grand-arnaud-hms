@@ -29,7 +29,7 @@ export default function SupplierInvoices() {
     else if (filter === 'impayees') q = q.eq('status', 'valide').eq('paid', false)
     else if (filter === 'rejete') q = q.eq('status', 'rejete')
     const rows = must(await q) as SI[]
-    const pending = must(await supabase.from('supplier_invoices').select('id, status, paid, amount_ttc, due_date').neq('status', 'rejete'))
+    const pending = must(await supabase.from('supplier_invoices').select('id, status, paid, amount_ttc, amount_paid, due_date').neq('status', 'rejete'))
     return { rows, pending }
   }, [filter, year], ['supplier_invoices'])
 
@@ -86,7 +86,7 @@ export default function SupplierInvoices() {
       <ErrorBox message={err ?? d.error} />
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <Stat label="À valider" value={toValidate} tone={toValidate ? 'warn' : 'default'} onClick={() => setFilter('a_traiter')} />
-        <Stat label="Validées non payées" value={fmtEur(unpaid.reduce((s, p) => s + Number(p.amount_ttc ?? 0), 0))} sub={`${unpaid.length} facture(s)`} onClick={() => setFilter('impayees')} />
+        <Stat label="Reste à régler" value={fmtEur(unpaid.reduce((s, p) => s + Number(p.amount_ttc ?? 0) - Number(p.amount_paid ?? 0), 0))} sub={`${unpaid.length} facture(s)`} onClick={() => setFilter('impayees')} />
         <Stat label="Échéance dépassée" value={late.length} tone={late.length ? 'alert' : 'good'} sub={late.length ? fmtEur(late.reduce((s, p) => s + Number(p.amount_ttc ?? 0), 0)) : 'Aucun retard'} onClick={() => setFilter('impayees')} />
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -116,7 +116,7 @@ export default function SupplierInvoices() {
                   <td className="px-3 text-right">{fmtEur(r.amount_ttc)}</td>
                   <td className="px-3"><Badge className={SI_STATUS[r.status].cls}>{SI_STATUS[r.status].label}</Badge></td>
                   <td className="px-3">{r.status !== 'valide' ? '' : r.paid ? <span className="text-emerald-700">Payée {fmtDate(r.paid_on)}</span>
-                    : <span className={r.due_date && r.due_date < today ? 'font-medium text-rose-700' : 'text-amber-800'}>À payer {r.due_date ? `avant le ${fmtDate(r.due_date)}` : ''}</span>}</td>
+                    : <span className={r.due_date && r.due_date < today ? 'font-medium text-rose-700' : 'text-amber-800'}>{r.due_date && r.due_date < today ? 'En retard' : Number(r.amount_paid) > 0 ? 'Partiellement payée' : 'À payer'}{Number(r.amount_paid) > 0 ? ` · reste ${fmtEur(Number(r.amount_ttc ?? 0) - Number(r.amount_paid))}` : ''} {r.due_date ? `· échéance ${fmtDate(r.due_date)}` : ''}</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -152,7 +152,7 @@ function InvoiceEditor({ id, onClose, onChanged }: { id: string | null; onClose:
 
   const si = d.data?.si
   const locked = si?.status === 'valide' || si?.status === 'rejete'
-  const empty = { supplier_id: '', invoice_number: '', invoice_date: '', due_date: '', ht: '', vat: '', ttc: '', category_id: '', month: '', description: '', event_id: '', payment_method: '', paid: false, paid_on: '' }
+  const empty = { supplier_id: '', invoice_number: '', invoice_date: '', due_date: '', ht: '', vat: '', ttc: '', category_id: '', month: '', description: '', event_id: '', payment_method: '', paid: false, paid_on: '', amount_paid: '' }
   const [f, setF] = useState(empty)
   useEffect(() => {
     if (!si) { setF(empty); return }
@@ -160,7 +160,7 @@ function InvoiceEditor({ id, onClose, onChanged }: { id: string | null; onClose:
       supplier_id: si.supplier_id ?? '', invoice_number: si.invoice_number ?? '', invoice_date: si.invoice_date ?? '', due_date: si.due_date ?? '',
       ht: amountInput(si.amount_ht), vat: amountInput(si.amount_vat), ttc: amountInput(si.amount_ttc), category_id: si.category_id ?? '',
       month: si.accounting_month?.slice(0, 7) ?? '', description: si.description ?? '', event_id: si.event_id ?? '',
-      payment_method: si.payment_method ?? '', paid: si.paid, paid_on: si.paid_on ?? '',
+      payment_method: si.payment_method ?? '', paid: si.paid, paid_on: si.paid_on ?? '', amount_paid: Number(si.amount_paid) ? amountInput(Number(si.amount_paid)) : '',
     })
     setErr(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -185,13 +185,15 @@ function InvoiceEditor({ id, onClose, onChanged }: { id: string | null; onClose:
     if (!si) return false
     if (mismatch) { setErr('HT + TVA ne correspond pas au TTC.'); return false }
     setBusy(true); setErr(null)
+    const ttcNow = locked ? Number(si.amount_ttc ?? 0) : Number(ttc ?? 0)
+    const paidAmount = f.paid ? ttcNow : Math.min(parseAmount(f.amount_paid) ?? 0, ttcNow || Infinity)
     const patch = locked
-      ? { payment_method: f.payment_method || null, paid: f.paid, paid_on: f.paid ? (f.paid_on || new Date().toISOString().slice(0, 10)) : null }
+      ? { payment_method: f.payment_method || null, paid: f.paid, amount_paid: paidAmount, paid_on: f.paid || paidAmount > 0 ? (f.paid_on || new Date().toISOString().slice(0, 10)) : null }
       : {
         supplier_id: f.supplier_id || null, invoice_number: f.invoice_number.trim() || null, invoice_date: f.invoice_date || null, due_date: f.due_date || null,
         amount_ht: ht, amount_vat: vat, amount_ttc: ttc, category_id: f.category_id || null, accounting_month: f.month ? `${f.month}-01` : null,
-        description: f.description || null, event_id: f.event_id || null, payment_method: f.payment_method || null, paid: f.paid,
-        paid_on: f.paid ? (f.paid_on || new Date().toISOString().slice(0, 10)) : null, status: 'a_valider' as Enums<'supplier_invoice_status'>,
+        description: f.description || null, event_id: f.event_id || null, payment_method: f.payment_method || null, paid: f.paid, amount_paid: paidAmount,
+        paid_on: f.paid || paidAmount > 0 ? (f.paid_on || new Date().toISOString().slice(0, 10)) : null, status: 'a_valider' as Enums<'supplier_invoice_status'>,
       }
     const { error } = await supabase.from('supplier_invoices').update(patch).eq('id', si.id)
     setBusy(false)
@@ -290,6 +292,7 @@ function InvoiceEditor({ id, onClose, onChanged }: { id: string | null; onClose:
             {si.status !== 'rejete' && (
               <div className="grid gap-3 border-t border-beige-200 pt-3 sm:grid-cols-3">
                 <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" disabled={!can('finance.write')} checked={f.paid} onChange={(e) => setF({ ...f, paid: e.target.checked })} /> Payée</label>
+                <Field label="Montant déjà réglé (€ TTC)" hint="Pour un paiement partiel"><input className="input" inputMode="decimal" disabled={!can('finance.write') || f.paid} value={f.paid ? amountInput(Number(si?.amount_ttc ?? 0)) : f.amount_paid} onChange={(e) => setF({ ...f, amount_paid: e.target.value })} /></Field>
                 <Field label="Payée le"><input className="input" type="date" disabled={!can('finance.write') || !f.paid} value={f.paid_on} onChange={(e) => setF({ ...f, paid_on: e.target.value })} /></Field>
                 <Field label="Mode de paiement"><select className="input" disabled={!can('finance.write')} value={f.payment_method} onChange={(e) => setF({ ...f, payment_method: e.target.value })}><option value="">—</option>{PAYMENT_METHODS.map((m) => <option key={m}>{m}</option>)}</select></Field>
               </div>

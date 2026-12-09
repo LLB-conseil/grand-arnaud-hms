@@ -7,9 +7,9 @@ import { must, useData } from '../lib/useData'
 import { fmtEur } from '../lib/format'
 import { ACTIVITY_LABEL, MONTHS_SHORT, NATURE_LABEL, REVENUE_LINES, amountInput, downloadCsv, parseAmount } from '../lib/finance'
 import { Button, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Stat } from '../components/ui'
-import Portfolio from '../components/Portfolio'
+import Portfolio, { AXES } from '../components/Portfolio'
 
-type Tab = 'compte' | 'portefeuille' | 'ecritures' | 'budget' | 'categories'
+type Tab = 'compte' | 'portefeuille' | 'marges' | 'ecritures' | 'budget' | 'categories'
 type OA = Views<'v_operating_account'>
 type Cat = Tables<'expense_categories'>
 const thisYear = new Date().getFullYear()
@@ -22,7 +22,7 @@ export default function OperatingAccount() {
   const { can } = useAuth()
   const [tab, setTab] = useState<Tab>('compte')
   const [year, setYear] = useState(defaultYear)
-  const tabs: [Tab, string, boolean][] = [['compte', "Compte d'exploitation", true], ['portefeuille', 'Portefeuille et objectifs', true], ['ecritures', 'Écritures manuelles', true], ['budget', 'Budget', true], ['categories', 'Catégories de charges', can('finance.write')]]
+  const tabs: [Tab, string, boolean][] = [['compte', "Compte d'exploitation", true], ['portefeuille', 'Portefeuille et objectifs', true], ['marges', 'Marges par activité', true], ['ecritures', 'Écritures manuelles', true], ['budget', 'Budget', true], ['categories', 'Catégories de charges', can('finance.write')]]
   return (
     <>
       <PageHeader title="Compte d'exploitation" subtitle="Outil de pilotage (chiffre d'affaires facturé HT) – ne remplace pas la comptabilité de votre expert-comptable"
@@ -32,6 +32,7 @@ export default function OperatingAccount() {
       </div>
       {tab === 'compte' && <Account year={year} />}
       {tab === 'portefeuille' && <Portfolio year={year} />}
+      {tab === 'marges' && <ActivityMargins year={year} />}
       {tab === 'ecritures' && <Entries year={year} />}
       {tab === 'budget' && <Budget year={year} />}
       {tab === 'categories' && <Categories />}
@@ -372,13 +373,14 @@ function Categories() {
       <ErrorBox message={err ?? d.error} />
       {d.loading && !d.data ? <Loading /> : (
         <table className="w-full text-sm">
-          <thead className="text-left text-xs uppercase tracking-wide text-nuit/55"><tr><th className="py-2">Code</th><th>Nom</th><th>Comportement</th><th>Maîtrisable</th><th>Seuil d'alerte / mois</th><th>Active</th></tr></thead>
+          <thead className="text-left text-xs uppercase tracking-wide text-nuit/55"><tr><th className="py-2">Code</th><th>Nom</th><th>Comportement</th><th>Activité (marges)</th><th>Maîtrisable</th><th>Seuil d'alerte / mois</th><th>Active</th></tr></thead>
           <tbody className="divide-y divide-beige-200">
             {d.data?.map((c) => (
               <tr key={c.id}>
                 <td className="py-1.5 font-mono text-xs">{c.code}</td>
                 <td><input className="input py-1" defaultValue={c.name} onBlur={(e) => e.target.value.trim() && e.target.value !== c.name && void patch(c.id, { name: e.target.value.trim() })} /></td>
                 <td><select className="input w-auto py-1" value={c.behavior} onChange={(e) => void patch(c.id, { behavior: e.target.value })}><option value="variable">Variable</option><option value="fixe">Fixe</option></select></td>
+                <td><select className="input w-auto py-1" value={c.axis ?? ''} onChange={(e) => void patch(c.id, { axis: e.target.value || null })}><option value="">Frais généraux</option>{AXES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td>
                 <td><input type="checkbox" checked={c.controllable} onChange={(e) => void patch(c.id, { controllable: e.target.checked })} /></td>
                 <td><input className="input w-32 py-1" inputMode="decimal" placeholder="—" defaultValue={amountInput(c.alert_monthly_threshold)} onBlur={(e) => { const v = parseAmount(e.target.value); if (v !== (c.alert_monthly_threshold == null ? null : n(c.alert_monthly_threshold))) void patch(c.id, { alert_monthly_threshold: v }) }} /></td>
                 <td><input type="checkbox" checked={c.active} onChange={(e) => void patch(c.id, { active: e.target.checked })} /></td>
@@ -463,5 +465,52 @@ function CdrTable({ data }: { data: { section: string; line: string; value: numb
         </tbody>
       </table>
     </div>
+  )
+}
+
+/* ------------------------------- Marges -------------------------------- */
+const PERIOD_MONTHS: [string, string, number[]][] = [['annee', 'Année', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]], ['t1', 'T1', [1, 2, 3]], ['t2', 'T2', [4, 5, 6]], ['t3', 'T3', [7, 8, 9]], ['t4', 'T4', [10, 11, 12]],
+  ...MONTHS_SHORT.map((m, i): [string, string, number[]] => [`m${i + 1}`, m, [i + 1]])]
+
+function ActivityMargins({ year }: { year: number }) {
+  const d = useData(async () => (must(await supabase.rpc('activity_margins', { p_year: year })) ?? []) as { month: string; axis: string; ca_ht: number; couts_directs: number }[], [year])
+  const [period, setPeriod] = useState('annee')
+  const months = PERIOD_MONTHS.find((p) => p[0] === period)![2]
+  const rows = useMemo(() => {
+    const m = new Map<string, { ca: number; co: number }>()
+    for (const r of d.data ?? []) {
+      if (!months.includes(Number(r.month.slice(5, 7)))) continue
+      const x = m.get(r.axis) ?? { ca: 0, co: 0 }; x.ca += n(r.ca_ht); x.co += n(r.couts_directs); m.set(r.axis, x)
+    }
+    return m
+  }, [d.data, months])
+  const tot = [...rows.values()].reduce((a, x) => ({ ca: a.ca + x.ca, co: a.co + x.co }), { ca: 0, co: 0 })
+  const fg = rows.get('frais_generaux') ?? { ca: 0, co: 0 }
+  const pc = (a: number, b: number) => (b ? `${Math.round((a / b) * 1000) / 10} %` : '—')
+  return (
+    <Card title={`Marges par activité ${year}`} actions={<select className="input w-auto" value={period} onChange={(e) => setPeriod(e.target.value)}>{PERIOD_MONTHS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}>
+      <ErrorBox message={d.error} />
+      {d.loading && !d.data ? <Loading /> : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] text-sm">
+            <thead className="text-right text-xs uppercase tracking-wide text-nuit/55"><tr><th className="py-2 text-left">Activité</th><th className="px-2">CA HT réalisé</th><th className="px-2">Coûts directs</th><th className="px-2">Marge sur coûts directs</th><th className="px-2">Taux de marge</th></tr></thead>
+            <tbody className="divide-y divide-beige-200 text-right">
+              {AXES.map(([k, l]) => { const x = rows.get(k) ?? { ca: 0, co: 0 }; return (
+                <tr key={k}><td className="py-1.5 text-left">{l}</td><td className="px-2">{fmtEur(x.ca)}</td><td className="px-2">{fmtEur(x.co)}</td>
+                  <td className={`px-2 ${x.ca - x.co < 0 ? 'text-rose-700' : ''}`}>{fmtEur(x.ca - x.co)}</td><td className="px-2">{pc(x.ca - x.co, x.ca)}</td></tr>) })}
+              <tr className="font-semibold"><td className="py-1.5 text-left">Total marges sur coûts directs</td><td className="px-2">{fmtEur(tot.ca - fg.ca)}</td><td className="px-2">{fmtEur(tot.co - fg.co)}</td><td className="px-2">{fmtEur(tot.ca - fg.ca - (tot.co - fg.co))}</td><td className="px-2">{pc(tot.ca - fg.ca - (tot.co - fg.co), tot.ca - fg.ca)}</td></tr>
+              <tr><td className="py-1.5 text-left">Frais généraux non affectés</td><td className="px-2" /><td className="px-2">{fmtEur(fg.co)}</td><td className="px-2">− {fmtEur(fg.co)}</td><td /></tr>
+              <tr className="font-semibold"><td className="py-1.5 text-left">Résultat de gestion</td><td className="px-2">{fmtEur(tot.ca)}</td><td className="px-2">{fmtEur(tot.co)}</td><td className={`px-2 ${tot.ca - tot.co < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{fmtEur(tot.ca - tot.co)}</td><td className="px-2">{pc(tot.ca - tot.co, tot.ca)}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+      <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-nuit/60">
+        <li>CA HT réalisé : factures émises nettes des avoirs (hors taxe de séjour).</li>
+        <li>Coûts directs d'une activité : factures fournisseurs validées et écritures dont la catégorie est rattachée à cette activité (onglet Catégories de charges), factures fournisseurs rattachées à un dossier événementiel, coûts saisis dans l'onglet Rentabilité des dossiers, coût matière du catalogue des prestations confirmées.</li>
+        <li>Marge sur coûts directs = CA HT − coûts directs ; taux de marge = marge ÷ CA HT. Le taux de marque commercial (marge ÷ prix de vente HT) est le même rapport ici ; le coefficient (CA ÷ coûts) figure dans chaque dossier.</li>
+        <li>Frais généraux : catégories non rattachées à une activité (énergie, assurances, administration…). Résultat de gestion = total des marges − frais généraux. Évitez de saisir dans un dossier un coût déjà couvert par une facture fournisseur rattachée à ce même dossier.</li>
+      </ul>
+    </Card>
   )
 }

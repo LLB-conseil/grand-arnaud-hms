@@ -706,5 +706,41 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
 select pg_temp.fails($$select * from public.portfolio_lines(2027)$$, 'Droit', 'Ménage : pas d''accès au portefeuille');
 reset role;
 
+-- ---------------------------------------------------------------------
+-- Factures : statut de paiement, envois ; fournisseurs : paiement partiel ; marges
+-- ---------------------------------------------------------------------
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+select pg_temp.ok((select payment_status = 'payee' from public.v_invoice_status where invoice_id = (select id from t_dep)) or
+                  (select payment_status in ('emise', 'partielle', 'en_retard', 'envoyee') from public.v_invoice_status where invoice_id = (select id from t_dep)), 'Facture : statut de paiement calculé');
+select pg_temp.ok((select payment_status = 'sans_objet' from public.v_invoice_status where invoice_id = (select id from t_pfa)), 'Avoir : sans statut de paiement');
+select pg_temp.ok((select payment_status = 'annulee' from public.v_invoice_status where invoice_id = (select id from t_pfi)), 'Facture annulée par avoir : statut « annulée »');
+select pg_temp.fails(format('select public.record_invoice_send(%L, ''email'', ''pas-une-adresse'')', (select id from t_dep)), 'invalide', 'Envoi : adresse e-mail vérifiée');
+select public.record_invoice_send((select id from t_dep), 'email', 'client@example.com');
+select pg_temp.ok((select sent_at is not null from public.invoices where id = (select id from t_dep)) and (select count(*) = 1 from public.invoice_sends where invoice_id = (select id from t_dep)), 'Envoi tracé (date + historique), facture inchangée');
+-- fournisseur : paiement partiel puis total, puis décoché
+update public.supplier_invoices set amount_paid = 50 where id = '61000000-0000-0000-0000-000000000001';
+select pg_temp.ok((select payment_status = 'partielle' and remaining = 70 from public.v_supplier_invoice_status where id = '61000000-0000-0000-0000-000000000001'), 'Fournisseur : paiement partiel 50 / 120');
+update public.supplier_invoices set amount_paid = 120 where id = '61000000-0000-0000-0000-000000000001';
+select pg_temp.ok((select paid and paid_on is not null from public.supplier_invoices where id = '61000000-0000-0000-0000-000000000001'), 'Fournisseur : réglée en totalité → payée');
+update public.supplier_invoices set paid = false where id = '61000000-0000-0000-0000-000000000001';
+select pg_temp.ok((select not paid and amount_paid = 0 from public.supplier_invoices where id = '61000000-0000-0000-0000-000000000001'), 'Fournisseur : « payée » décochée → reste dû');
+select pg_temp.fails($$update public.supplier_invoices set amount_paid = 500 where id = '61000000-0000-0000-0000-000000000001'$$, 'incohérent', 'Fournisseur : montant réglé > TTC refusé');
+-- marge d'un dossier : 2 000 € de CA, 350 + 250 + 100 de coûts → 1 300 €, 65 %
+insert into public.events (id, establishment_id, event_type_id, contact_id, title, status, start_at, end_at)
+select '52000000-0000-0000-0000-0000000000f1', est, (select id from public.event_types where activity = 'seminaire' limit 1), '50000000-0000-0000-0000-000000000001', 'Séminaire marge', 'confirme',
+       (current_date + 90)::timestamptz + interval '9 hours', (current_date + 90)::timestamptz + interval '18 hours' from ctx;
+insert into public.event_services (event_id, label, service_date, quantity, unit_price_ht, vat_rate) values ('52000000-0000-0000-0000-0000000000f1', 'Journée d''étude', current_date + 90, 20, 100, 20);
+insert into public.event_costs (event_id, kind, label, amount_ht) values
+  ('52000000-0000-0000-0000-0000000000f1', 'restauration', 'Traiteur', 350), ('52000000-0000-0000-0000-0000000000f1', 'personnel', 'Extra', 250),
+  ('52000000-0000-0000-0000-0000000000f1', 'autre', 'Fleurs', 100);
+select pg_temp.ok((select (m->>'ca_ht')::numeric = 2000 and (m->>'couts_directs')::numeric = 700 and (m->>'marge')::numeric = 1300 and (m->>'taux_marge')::numeric = 0.65
+                     from (select public.event_margin('52000000-0000-0000-0000-0000000000f1') m) z), 'Marge dossier : 2 000 − 700 = 1 300 €, 65 %');
+select pg_temp.ok((select sum(couts_directs) >= 700 from public.activity_margins(extract(year from current_date + 90)::int) where axis = 'seminaires'), 'Marges par activité : coûts du séminaire affectés aux séminaires');
+select pg_temp.ok((select count(*) > 0 from public.activity_margins(extract(year from current_date)::int) where axis = 'frais_generaux' or couts_directs > 0 or ca_ht <> 0), 'Marges par activité : calcul de l''année');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select pg_temp.fails($$select public.event_margin('52000000-0000-0000-0000-0000000000f1')$$, 'Droit', 'Ménage : pas d''accès aux marges');
+reset role;
+
 \o
 \echo 'TOUS LES SCÉNARIOS SONT PASSÉS'

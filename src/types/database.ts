@@ -1441,6 +1441,52 @@ export type Database = {
         }
         Relationships: []
       }
+      event_costs: {
+        Row: {
+          amount_ht: number
+          created_at: string
+          created_by: string | null
+          event_id: string
+          id: string
+          kind: string
+          label: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount_ht: number
+          created_at?: string
+          created_by?: string | null
+          event_id: string
+          id?: string
+          kind: string
+          label: string
+        }
+        Update: {
+          amount_ht?: number
+          created_at?: string
+          created_by?: string | null
+          event_id?: string
+          id?: string
+          kind?: string
+          label?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_costs_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_costs_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "v_event_balance"
+            referencedColumns: ["event_id"]
+          },
+        ]
+      }
       event_documents: {
         Row: {
           event_id: string
@@ -2071,6 +2117,7 @@ export type Database = {
           active: boolean
           activity: Database["public"]["Enums"]["revenue_activity"] | null
           alert_monthly_threshold: number | null
+          axis: string | null
           behavior: string
           code: string
           controllable: boolean
@@ -2084,6 +2131,7 @@ export type Database = {
           active?: boolean
           activity?: Database["public"]["Enums"]["revenue_activity"] | null
           alert_monthly_threshold?: number | null
+          axis?: string | null
           behavior: string
           code: string
           controllable?: boolean
@@ -2096,6 +2144,7 @@ export type Database = {
           active?: boolean
           activity?: Database["public"]["Enums"]["revenue_activity"] | null
           alert_monthly_threshold?: number | null
+          axis?: string | null
           behavior?: string
           code?: string
           controllable?: boolean
@@ -2910,6 +2959,13 @@ export type Database = {
             referencedColumns: ["invoice_id"]
           },
           {
+            foreignKeyName: "invoice_items_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "v_invoice_status"
+            referencedColumns: ["invoice_id"]
+          },
+          {
             foreignKeyName: "invoice_items_source_invoice_id_fkey"
             columns: ["source_invoice_id"]
             isOneToOne: false
@@ -2921,6 +2977,66 @@ export type Database = {
             columns: ["source_invoice_id"]
             isOneToOne: false
             referencedRelation: "v_invoice_balance"
+            referencedColumns: ["invoice_id"]
+          },
+          {
+            foreignKeyName: "invoice_items_source_invoice_id_fkey"
+            columns: ["source_invoice_id"]
+            isOneToOne: false
+            referencedRelation: "v_invoice_status"
+            referencedColumns: ["invoice_id"]
+          },
+        ]
+      }
+      invoice_sends: {
+        Row: {
+          channel: string
+          id: string
+          invoice_id: string
+          note: string | null
+          sent_at: string
+          sent_by: string | null
+          sent_to: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          channel: string
+          id?: string
+          invoice_id: string
+          note?: string | null
+          sent_at?: string
+          sent_by?: string | null
+          sent_to?: string | null
+        }
+        Update: {
+          channel?: string
+          id?: string
+          invoice_id?: string
+          note?: string | null
+          sent_at?: string
+          sent_by?: string | null
+          sent_to?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_sends_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoice_sends_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "v_invoice_balance"
+            referencedColumns: ["invoice_id"]
+          },
+          {
+            foreignKeyName: "invoice_sends_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "v_invoice_status"
             referencedColumns: ["invoice_id"]
           },
         ]
@@ -3066,6 +3182,13 @@ export type Database = {
             columns: ["credited_invoice_id"]
             isOneToOne: false
             referencedRelation: "v_invoice_balance"
+            referencedColumns: ["invoice_id"]
+          },
+          {
+            foreignKeyName: "invoices_credited_invoice_id_fkey"
+            columns: ["credited_invoice_id"]
+            isOneToOne: false
+            referencedRelation: "v_invoice_status"
             referencedColumns: ["invoice_id"]
           },
           {
@@ -3850,6 +3973,13 @@ export type Database = {
             referencedRelation: "v_invoice_balance"
             referencedColumns: ["invoice_id"]
           },
+          {
+            foreignKeyName: "ps_invoice_fk"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "v_invoice_status"
+            referencedColumns: ["invoice_id"]
+          },
         ]
       }
       payments: {
@@ -3976,6 +4106,13 @@ export type Database = {
             columns: ["invoice_id"]
             isOneToOne: false
             referencedRelation: "v_invoice_balance"
+            referencedColumns: ["invoice_id"]
+          },
+          {
+            foreignKeyName: "payments_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "v_invoice_status"
             referencedColumns: ["invoice_id"]
           },
           {
@@ -4878,6 +5015,13 @@ export type Database = {
             columns: ["invoiced_in"]
             isOneToOne: false
             referencedRelation: "v_invoice_balance"
+            referencedColumns: ["invoice_id"]
+          },
+          {
+            foreignKeyName: "rc_invoice_fk"
+            columns: ["invoiced_in"]
+            isOneToOne: false
+            referencedRelation: "v_invoice_status"
             referencedColumns: ["invoice_id"]
           },
           {
@@ -6056,6 +6200,7 @@ export type Database = {
         Row: {
           accounting_month: string | null
           amount_ht: number | null
+          amount_paid: number
           amount_ttc: number | null
           amount_vat: number | null
           category_id: string | null
@@ -6089,6 +6234,7 @@ export type Database = {
         Insert: {
           accounting_month?: string | null
           amount_ht?: number | null
+          amount_paid?: number
           amount_ttc?: number | null
           amount_vat?: number | null
           category_id?: string | null
@@ -6121,6 +6267,7 @@ export type Database = {
         Update: {
           accounting_month?: string | null
           amount_ht?: number | null
+          amount_paid?: number
           amount_ttc?: number | null
           amount_vat?: number | null
           category_id?: string | null
@@ -6573,6 +6720,121 @@ export type Database = {
         ComputedFields: never
         Relationships: []
       }
+      v_invoice_status: {
+        Row: {
+          company_id: string | null
+          contact_id: string | null
+          due_date: string | null
+          establishment_id: string | null
+          event_id: string | null
+          guest_id: string | null
+          invoice_id: string | null
+          issue_date: string | null
+          kind: Database["public"]["Enums"]["invoice_kind"] | null
+          number: string | null
+          paid: number | null
+          payment_status: string | null
+          remaining: number | null
+          reservation_id: string | null
+          sent_at: string | null
+          status: Database["public"]["Enums"]["invoice_status"] | null
+          total_ttc: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "invoices_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "establishments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpi_daily"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "invoices_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_operating_account"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "invoices_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_revenue_calendar"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "invoices_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "v_event_balance"
+            referencedColumns: ["event_id"]
+          },
+          {
+            foreignKeyName: "invoices_guest_id_fkey"
+            columns: ["guest_id"]
+            isOneToOne: false
+            referencedRelation: "guests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_guest_id_fkey"
+            columns: ["guest_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["guest_id"]
+          },
+          {
+            foreignKeyName: "invoices_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "reservations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invoices_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "v_reservation_balance"
+            referencedColumns: ["reservation_id"]
+          },
+          {
+            foreignKeyName: "invoices_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["reservation_id"]
+          },
+        ]
+      }
       v_kpi_daily: {
         Row: {
           adr_ht: number | null
@@ -6838,6 +7100,91 @@ export type Database = {
           },
         ]
       }
+      v_supplier_invoice_status: {
+        Row: {
+          accounting_month: string | null
+          amount_ht: number | null
+          amount_paid: number | null
+          amount_ttc: number | null
+          due_date: string | null
+          establishment_id: string | null
+          id: string | null
+          invoice_date: string | null
+          invoice_number: string | null
+          payment_status: string | null
+          remaining: number | null
+          status: Database["public"]["Enums"]["supplier_invoice_status"] | null
+          supplier_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          accounting_month?: string | null
+          amount_ht?: number | null
+          amount_paid?: number | null
+          amount_ttc?: number | null
+          due_date?: string | null
+          establishment_id?: string | null
+          id?: string | null
+          invoice_date?: string | null
+          invoice_number?: string | null
+          payment_status?: never
+          remaining?: never
+          status?: Database["public"]["Enums"]["supplier_invoice_status"] | null
+          supplier_id?: string | null
+        }
+        Update: {
+          accounting_month?: string | null
+          amount_ht?: number | null
+          amount_paid?: number | null
+          amount_ttc?: number | null
+          due_date?: string | null
+          establishment_id?: string | null
+          id?: string | null
+          invoice_date?: string | null
+          invoice_number?: string | null
+          payment_status?: never
+          remaining?: never
+          status?: Database["public"]["Enums"]["supplier_invoice_status"] | null
+          supplier_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "supplier_invoices_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "establishments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "supplier_invoices_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpi_daily"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "supplier_invoices_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_operating_account"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "supplier_invoices_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_revenue_calendar"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "supplier_invoices_supplier_id_fkey"
+            columns: ["supplier_id"]
+            isOneToOne: false
+            referencedRelation: "suppliers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       accept_quote: {
@@ -6847,6 +7194,15 @@ export type Database = {
           p_signature_ref?: string
         }
         Returns: undefined
+      }
+      activity_margins: {
+        Args: { p_est?: string; p_year: number }
+        Returns: {
+          axis: string
+          ca_ht: number
+          couts_directs: number
+          month: string
+        }[]
       }
       ai_available: { Args: Record<PropertyKey, never>; Returns: boolean }
       anonymize_contact: {
@@ -6880,6 +7236,7 @@ export type Database = {
         Returns: number
       }
       bootstrap_admin: { Args: { p_email: string }; Returns: undefined }
+      budget_axis: { Args: { p_code: string }; Returns: string }
       build_function_sheet: { Args: { p_event: string }; Returns: Json }
       catalog_price: {
         Args: { p_date: string; p_item: string; p_price_list_code: string }
@@ -6952,6 +7309,7 @@ export type Database = {
         Args: { p_arrival?: string; p_departure?: string; p_id: string }
         Returns: string
       }
+      event_margin: { Args: { p_event: string }; Returns: Json }
       export_contact_data: { Args: { p_contact: string }; Returns: Json }
       export_guest_data: { Args: { p_guest: string }; Returns: Json }
       generate_event_tasks: { Args: { p_event: string }; Returns: number }
@@ -6986,6 +7344,7 @@ export type Database = {
           task_status: Database["public"]["Enums"]["task_status"]
         }[]
       }
+      invoice_alive: { Args: { p_invoice: string }; Returns: boolean }
       issue_invoice: { Args: { p_invoice: string }; Returns: string }
       jsonb_redact: { Args: { j: Json; p_keys: string[] }; Returns: Json }
       kpi_period: {
@@ -7034,6 +7393,16 @@ export type Database = {
         }
         Returns: boolean
       }
+      portfolio_deposits: { Args: { p_year: number }; Returns: number }
+      portfolio_lines: {
+        Args: { p_est?: string; p_year: number }
+        Returns: {
+          amount_ht: number
+          axis: string
+          month: string
+          stage: string
+        }[]
+      }
       purge_audit_logs: { Args: { p_before: string }; Returns: number }
       rate_calendar: {
         Args: { p_from: string; p_to: string }
@@ -7073,6 +7442,15 @@ export type Database = {
       }
       recompute_invoice: { Args: { p_inv: string }; Returns: undefined }
       recompute_quote: { Args: { p_quote: string }; Returns: undefined }
+      record_invoice_send: {
+        Args: {
+          p_channel: string
+          p_invoice: string
+          p_note?: string
+          p_to?: string
+        }
+        Returns: undefined
+      }
       redact_audit: {
         Args: {
           p_fk: string
@@ -7103,6 +7481,10 @@ export type Database = {
       retention_weekly_check: {
         Args: Record<PropertyKey, never>
         Returns: undefined
+      }
+      rev_axis: {
+        Args: { p_activity: string; p_nature: string }
+        Returns: string
       }
       revise_quote: { Args: { p_quote: string }; Returns: string }
       rm_dashboard: { Args: { p_year: number }; Returns: Json }

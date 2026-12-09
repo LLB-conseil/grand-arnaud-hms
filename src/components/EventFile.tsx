@@ -12,7 +12,7 @@ import {
 import { Badge, Button, Empty, ErrorBox, Field, Loading, Modal } from './ui'
 import QuoteEditor from './QuoteEditor'
 
-type Tab = 'general' | 'espaces' | 'prestations' | 'devis' | 'taches' | 'prestataires' | 'fiche'
+type Tab = 'general' | 'espaces' | 'prestations' | 'devis' | 'marge' | 'taches' | 'prestataires' | 'fiche'
 type EStatus = Enums<'event_status'>
 
 /** Extrait les deux bornes d'une plage tstzrange renvoyée par PostgREST. */
@@ -37,7 +37,7 @@ export default function EventFile({ eventId, onClose, onChanged }: { eventId: st
   const refresh = () => { void ev.reload(); onChanged() }
 
   const tabs: [Tab, string][] = [
-    ['general', 'Dossier'], ['espaces', 'Espaces'], ['prestations', 'Prestations'], ['devis', 'Devis et paiements'],
+    ['general', 'Dossier'], ['espaces', 'Espaces'], ['prestations', 'Prestations'], ['devis', 'Devis et paiements'], ['marge', 'Rentabilité'],
     ['taches', 'Planning et checklist'], ['prestataires', 'Prestataires'], ['fiche', 'Fiche de fonction'],
   ]
   return (
@@ -59,6 +59,7 @@ export default function EventFile({ eventId, onClose, onChanged }: { eventId: st
             {tab === 'espaces' && <SpacesTab e={e} canWrite={can('events.write')} />}
             {tab === 'prestations' && <ServicesTab e={e} canWrite={can('events.write')} />}
             {tab === 'devis' && <MoneyTab e={e} onOpenQuote={setQuoteId} onChanged={refresh} />}
+            {tab === 'marge' && <MarginTab e={e} canWrite={can('events.write') || can('finance.write')} />}
             {tab === 'taches' && <TasksTab e={e} canWrite={can('events.write')} />}
             {tab === 'prestataires' && <SuppliersTab e={e} canWrite={can('events.write')} />}
             {tab === 'fiche' && <SheetTab e={e} />}
@@ -522,6 +523,61 @@ function SheetTab({ e }: { e: Ev }) {
         {d.data?.map((s) => <li key={s.id} className="px-3 py-2">Version {s.version} · {fmtDateTime(s.generated_at)}<span className="block text-xs text-nuit/55">{s.changes_summary}</span></li>)}
         {d.data?.length === 0 && <li><Empty>Aucune fiche générée.</Empty></li>}
       </ul>
+    </div>
+  )
+}
+
+const COST_KIND: Record<string, string> = { restauration: 'Restauration / traiteur', personnel: 'Personnel affecté', materiel: 'Matériel / location', prestataire: 'Prestataire', autre: 'Autre coût direct' }
+type Margin = { ca_ht: number; ca_source: string; ca_prevu_ht: number; cout_matiere_catalogue: number; factures_fournisseurs: number; couts_saisis: Record<string, number>; couts_directs: number; marge: number; taux_marge: number | null; coefficient: number | null }
+
+/** Rentabilité du dossier : CA HT − coûts directs. */
+function MarginTab({ e, canWrite }: { e: Ev; canWrite: boolean }) {
+  const d = useData(async () => {
+    const [m, c] = await Promise.all([supabase.rpc('event_margin', { p_event: e.id }), supabase.from('event_costs').select('*').eq('event_id', e.id).order('created_at')])
+    return { m: must(m) as unknown as Margin, costs: must(c) }
+  }, [e.id])
+  const [f, setF] = useState({ kind: 'restauration', label: '', amount: '' })
+  const [err, setErr] = useState<string | null>(null)
+  async function run(p: PromiseLike<{ error: unknown }>) {
+    const { error } = await p
+    if (error) setErr(humanError(error)); else void d.reload()
+  }
+  const m = d.data?.m
+  return (
+    <div className="space-y-4 text-sm">
+      <ErrorBox message={err ?? d.error} />
+      {!m ? <Loading /> : (
+        <>
+          <table className="w-full"><tbody className="divide-y divide-beige-200">
+            <tr><td className="py-1.5">Chiffre d'affaires HT {m.ca_source === 'facture' ? '(facturé)' : '(prévu, prestations saisies)'}</td><td className="text-right font-medium">{fmtEur(m.ca_ht)}</td></tr>
+            <tr><td className="py-1.5 pl-3">Coût matière (coûts du catalogue × quantités)</td><td className="text-right">− {fmtEur(m.cout_matiere_catalogue)}</td></tr>
+            <tr><td className="py-1.5 pl-3">Factures fournisseurs rattachées au dossier</td><td className="text-right">− {fmtEur(m.factures_fournisseurs)}</td></tr>
+            {Object.entries(m.couts_saisis).map(([k, v]) => <tr key={k}><td className="py-1.5 pl-3">{COST_KIND[k] ?? k}</td><td className="text-right">− {fmtEur(v)}</td></tr>)}
+            <tr className="font-semibold"><td className="py-1.5">Marge sur coûts directs</td><td className={`text-right ${m.marge < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{fmtEur(m.marge)}</td></tr>
+            <tr><td className="py-1.5">Taux de marge sur coûts directs (marge ÷ CA HT)</td><td className="text-right">{m.taux_marge == null ? '—' : `${Math.round(m.taux_marge * 1000) / 10} %`}</td></tr>
+            <tr><td className="py-1.5">Coefficient (CA HT ÷ coûts directs)</td><td className="text-right">{m.coefficient ?? '—'}</td></tr>
+          </tbody></table>
+          <div>
+            <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-nuit/55">Coûts directs saisis</div>
+            {d.data!.costs.length === 0 ? <Empty>Aucun coût saisi.</Empty> : (
+              <ul className="divide-y divide-beige-200">{d.data!.costs.map((c) => (
+                <li key={c.id} className="flex items-center justify-between py-1.5"><span>{COST_KIND[c.kind]} · {c.label}</span>
+                  <span className="flex items-center gap-2">{fmtEur(c.amount_ht)} HT{canWrite && <button aria-label="Supprimer" onClick={() => { if (confirm('Supprimer ce coût ?')) void run(supabase.from('event_costs').delete().eq('id', c.id)) }}><Trash2 size={14} /></button>}</span></li>))}
+              </ul>
+            )}
+            {canWrite && (
+              <div className="mt-2 grid gap-2 sm:grid-cols-4">
+                <select className="input" value={f.kind} onChange={(x) => setF({ ...f, kind: x.target.value })}>{Object.entries(COST_KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+                <input className="input" placeholder="Libellé (ex. extra service)" value={f.label} onChange={(x) => setF({ ...f, label: x.target.value })} />
+                <input className="input" inputMode="decimal" placeholder="Montant HT" value={f.amount} onChange={(x) => setF({ ...f, amount: x.target.value })} />
+                <Button variant="secondary" disabled={!f.label.trim() || !(Number(f.amount.replace(',', '.')) >= 0) || !f.amount}
+                  onClick={() => { void run(supabase.from('event_costs').insert({ event_id: e.id, kind: f.kind, label: f.label.trim(), amount_ht: Number(f.amount.replace(',', '.')) })); setF({ ...f, label: '', amount: '' }) }}>Ajouter</Button>
+              </div>
+            )}
+          </div>
+          <p className="text-xs text-nuit/55">Marge sur coûts directs = CA HT − coûts directs. Le taux de marge sur coûts directs rapporte la marge au CA HT (exemple : 1 300 € de marge pour 2 000 € de CA = 65 %). Les charges fixes de l'établissement ne sont pas réparties ici : elles apparaissent dans le compte d'exploitation.</p>
+        </>
+      )}
     </div>
   )
 }

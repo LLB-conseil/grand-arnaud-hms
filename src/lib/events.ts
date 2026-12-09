@@ -88,3 +88,10 @@ export const contactName = (c?: { first_name?: string | null; last_name?: string
   const b = [c.partner_first_name, c.partner_last_name].filter(Boolean).join(' ')
   return b ? `${a} & ${b}` : a
 }
+
+/** Statut de paiement d'une facture client (calculé en base : v_invoice_status). */
+export const INVOICE_PAY_STATUS: Record<string, [string, string]> = {
+  brouillon: ['Brouillon', 'bg-beige-200 text-nuit/70'], emise: ['Émise', 'bg-sky-100 text-sky-800'], envoyee: ['Envoyée', 'bg-indigo-100 text-indigo-800'],
+  partielle: ['Partiellement payée', 'bg-amber-100 text-amber-800'], payee: ['Payée', 'bg-emerald-100 text-emerald-800'],
+  en_retard: ['En retard', 'bg-rose-100 text-rose-800'], annulee: ['Annulée par avoir', 'bg-beige-200 text-nuit/60'], sans_objet: ['—', 'bg-transparent text-nuit/50'],
+}

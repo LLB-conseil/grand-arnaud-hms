@@ -5,7 +5,7 @@ import { useAuth } from '../lib/auth'
 import { humanError } from '../lib/errors'
 import { must, useData } from '../lib/useData'
 import { fmtDate, fmtEur } from '../lib/format'
-import { INVOICE_KIND, QUOTE_STATUS, contactName } from '../lib/events'
+import { INVOICE_KIND, INVOICE_PAY_STATUS, QUOTE_STATUS, contactName } from '../lib/events'
 import { guestName } from '../lib/refdata'
 import { Badge, Button, Empty, ErrorBox, Loading, PageHeader } from '../components/ui'
 import QuoteEditor from '../components/QuoteEditor'
@@ -77,11 +77,11 @@ function Invoices() {
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const list = useData(async () => {
-    let q = supabase.from('invoices').select('id, kind, status, number, issue_date, due_date, total_ht, total_ttc, activity, created_at, guests(first_name, last_name), contacts(first_name, last_name, partner_first_name, partner_last_name), companies(name), reservations(number), events(reference)')
+    let q = supabase.from('invoices').select('id, kind, status, number, issue_date, due_date, total_ht, total_ttc, activity, created_at, guests(first_name, last_name, email), contacts(first_name, last_name, partner_first_name, partner_last_name, email), companies(name), reservations(number), events(reference)')
       .order('created_at', { ascending: false }).limit(300)
     if (kind) q = q.eq('kind', kind)
-    const [inv, bal] = await Promise.all([q, supabase.from('v_invoice_balance').select('invoice_id, remaining, payment_status')])
-    return { invoices: must(inv), balance: new Map<string, Views<'v_invoice_balance'>>((bal.data ?? []).map((b) => [b.invoice_id as string, b as Views<'v_invoice_balance'>])) }
+    const [inv, bal] = await Promise.all([q, supabase.from('v_invoice_status').select('invoice_id, remaining, payment_status, sent_at')])
+    return { invoices: must(inv), balance: new Map<string, Views<'v_invoice_status'>>((bal.data ?? []).map((b) => [b.invoice_id as string, b as Views<'v_invoice_status'>])) }
   }, [kind], [])
 
   async function act(id: string, p: PromiseLike<{ error: unknown }>) {
@@ -90,7 +90,15 @@ function Invoices() {
     setBusy(null)
     if (error) setErr(humanError(error)); else void list.reload()
   }
-  const statusLabel: Record<string, [string, string]> = { payee: ['Payée', 'bg-emerald-100 text-emerald-800'], en_retard: ['En retard', 'bg-rose-100 text-rose-800'], a_payer: ['À payer', 'bg-amber-100 text-amber-800'] }
+  const statusLabel = INVOICE_PAY_STATUS
+  async function markSent(id: string, defaultEmail: string | null) {
+    const how = prompt('Comment la facture a-t-elle été transmise ?\n1 = e-mail · 2 = remise en main propre · 3 = courrier', '1')
+    if (!how) return
+    const channel = how.trim() === '2' ? 'main_propre' : how.trim() === '3' ? 'courrier' : 'email'
+    let to: string | null = null
+    if (channel === 'email') { to = prompt('Adresse e-mail du client :', defaultEmail ?? ''); if (!to) return }
+    void act(id, supabase.rpc('record_invoice_send', { p_invoice: id, p_channel: channel, p_to: to ?? undefined }))
+  }
 
   return (
     <>
@@ -116,12 +124,13 @@ function Invoices() {
                     <td className="px-3 py-2 font-mono text-xs">{i.reservations?.number ?? i.events?.reference ?? '—'}</td>
                     <td className="px-3 py-2">{fmtDate(i.issue_date)}</td>
                     <td className="px-3 py-2 text-right">{fmtEur(i.total_ttc)}</td>
-                    <td className="px-3 py-2">{st ? <Badge className={st[1]}>{st[0]}{b?.remaining && Number(b.remaining) > 0 ? ` · ${fmtEur(b.remaining)}` : ''}</Badge> : '—'}</td>
+                    <td className="px-3 py-2">{st ? <Badge className={st[1]}>{st[0]}{b?.remaining && Number(b.remaining) > 0 && b.payment_status !== 'annulee' ? ` · reste ${fmtEur(b.remaining)}` : ''}</Badge> : '—'}{b?.sent_at && <div className="text-[11px] text-nuit/50">envoyée le {fmtDate(b.sent_at)}</div>}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right">
                       {i.status === 'brouillon' && can('billing.issue') && <Button variant="gold" busy={busy === i.id}
                         onClick={() => { if (confirm('Émettre la facture ? Numéro définitif, plus aucune modification possible.')) void act(i.id, supabase.rpc('issue_invoice', { p_invoice: i.id })) }}>Émettre</Button>}
                       {i.status === 'emise' && i.kind !== 'avoir' && i.kind !== 'proforma' && can('billing.issue') && <Button variant="ghost" busy={busy === i.id}
                         onClick={() => { const r = prompt("Motif de l'avoir (annulation totale de la facture) :"); if (r) void act(i.id, supabase.rpc('create_credit_note', { p_invoice: i.id, p_reason: r })) }}>Avoir</Button>}
+                      {i.status === 'emise' && i.kind !== 'proforma' && can('billing.write') && <Button variant="ghost" busy={busy === i.id} onClick={() => void markSent(i.id, i.guests?.email ?? i.contacts?.email ?? null)}>Marquer envoyée</Button>}
                       <a href={`/imprimer/facture/${i.id}`} target="_blank" rel="noreferrer"><Button variant="ghost"><Printer size={14} /></Button></a>
                     </td>
                   </tr>
@@ -132,7 +141,7 @@ function Invoices() {
           {list.data?.invoices.length === 0 && <Empty>Aucune facture.</Empty>}
         </div>
       )}
-      <p className="mt-3 text-xs text-nuit/55">Outil de gestion : il ne constitue pas un logiciel de caisse ou de comptabilité certifié. L'envoi par email et le dépôt sur une plateforme agréée de facturation électronique seront ajoutés dans une prochaine étape.</p>
+      <p className="mt-3 text-xs text-nuit/55">Outil de gestion : il ne constitue pas un logiciel de caisse ou de comptabilité certifié. Pour envoyer une facture : ouvrez-la (icône imprimante), « Enregistrer au format PDF », joignez-la à votre e-mail, puis cliquez sur « Marquer envoyée ». L'envoi automatique par e-mail et la plateforme agréée de facturation électronique demandent un prestataire (voir l'audit).</p>
     </>
   )
 }

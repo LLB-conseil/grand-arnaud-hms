@@ -8,6 +8,7 @@ import { must, useData } from '../lib/useData'
 import { fmtDate, fmtEur } from '../lib/format'
 import { RESERVATION_STATUS } from '../lib/labels'
 import { guestName } from '../lib/refdata'
+import { INVOICE_KIND, INVOICE_PAY_STATUS } from '../lib/events'
 import { Badge, Button, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader } from '../components/ui'
 import ReservationForm from '../components/ReservationForm'
 
@@ -30,15 +31,20 @@ export default function Guests() {
 
   const detail = useData(async () => {
     if (!selected) return null
-    const [g, res, prefs, notes, inter] = await Promise.all([
+    const [g, res, prefs, notes, inter, inv, pay] = await Promise.all([
       supabase.from('guests').select('*').eq('id', selected).single(),
       supabase.from('reservations').select('id, number, status, arrival_date, departure_date, nights, reservation_rooms(nightly_rate_ttc, rooms(name, number))').eq('guest_id', selected).order('arrival_date', { ascending: false }),
       supabase.from('guest_preferences').select('*').eq('guest_id', selected).order('created_at'),
       can('guests.sensitive') ? supabase.from('guest_internal_notes').select('*').eq('guest_id', selected).order('created_at', { ascending: false }) : Promise.resolve({ data: [], error: null }),
       supabase.from('interactions').select('*').eq('guest_id', selected).order('occurred_at', { ascending: false }).limit(30),
+      can('billing.read') ? supabase.from('v_invoice_status').select('invoice_id, number, kind, status, issue_date, total_ttc, remaining, payment_status, reservation_id')
+        .eq('guest_id', selected).order('issue_date', { ascending: false }) : Promise.resolve({ data: [], error: null }),
+      can('billing.read') ? supabase.from('payments').select('id, amount, received_on, payment_methods(name), reservations!inner(guest_id, number)').eq('reservations.guest_id', selected).order('received_on', { ascending: false }) : Promise.resolve({ data: [], error: null }),
     ])
     if (can('guests.sensitive')) void supabase.rpc('log_event', { p_action: 'VIEW_SENSITIVE', p_table: 'guests', p_record: selected })
-    return { guest: must(g), reservations: must(res), prefs: must(prefs), notes: (notes.data ?? []) as Tables<'guest_internal_notes'>[], interactions: must(inter) }
+    return { guest: must(g), reservations: must(res), prefs: must(prefs), notes: (notes.data ?? []) as Tables<'guest_internal_notes'>[], interactions: must(inter),
+      invoices: (inv.data ?? []) as { invoice_id: string; number: string | null; kind: string; status: string; issue_date: string | null; total_ttc: number; remaining: number; payment_status: string }[],
+      payments: (pay.data ?? []) as unknown as { id: string; amount: number; received_on: string; payment_methods: { name: string } | null; reservations: { number: string } | null }[] }
   }, [selected])
 
   const [pref, setPref] = useState({ category: 'chambre', value: '' })
@@ -111,6 +117,25 @@ export default function Guests() {
                   </ul>
                 )}
               </Card>
+
+              {can('billing.read') && (
+                <Card title="Factures et paiements">
+                  {x.invoices.length === 0 && x.payments.length === 0 ? <Empty>Aucune facture ni paiement.</Empty> : (
+                    <div className="space-y-3 text-sm">
+                      <ul className="divide-y divide-beige-200">
+                        {x.invoices.map((i) => { const st = INVOICE_PAY_STATUS[i.payment_status]; return (
+                          <li key={i.invoice_id} className="flex items-center justify-between gap-2 py-1.5">
+                            <a className="underline" href={`/imprimer/facture/${i.invoice_id}`} target="_blank" rel="noreferrer">{INVOICE_KIND[i.kind as keyof typeof INVOICE_KIND]} {i.number ?? '(brouillon)'}</a>
+                            <span className="text-nuit/60">{fmtDate(i.issue_date)} · {fmtEur(i.total_ttc)}</span>
+                            {st && <Badge className={st[1]}>{st[0]}</Badge>}
+                          </li>) })}
+                      </ul>
+                      {x.payments.length > 0 && <div><div className="mb-1 text-xs font-semibold uppercase tracking-wide text-nuit/55">Paiements reçus</div>
+                        <ul className="space-y-0.5">{x.payments.map((p) => <li key={p.id}>{fmtDate(p.received_on)} · {fmtEur(p.amount)} · {p.payment_methods?.name ?? ''} <span className="text-nuit/50">({p.reservations?.number})</span></li>)}</ul></div>}
+                    </div>
+                  )}
+                </Card>
+              )}
 
               <Card title="Préférences et demandes">
                 <ul className="mb-3 flex flex-wrap gap-2 text-sm">
