@@ -12,6 +12,7 @@ export function humanError(err: unknown): string {
   if (e.hint === 'CONFLIT_ESPACE') return msg
   if (e.hint === 'DOCUMENT_FIGE') return msg
   if (e.hint === 'TROP_PERCU' || e.hint === 'VERSION_PERIMEE') return msg
+  if (e.hint === 'JOUR_CLOTURE' || e.hint === 'CLOTURE_BLOQUEE' || e.hint === 'DEJA_CLOTUREE') return msg
   if (e.code === '42501' || /row-level security|permission denied/i.test(msg)) {
     return "Action non autorisée pour votre profil. Demandez à l'administrateur de vérifier vos droits."
   }

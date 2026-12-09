@@ -1154,6 +1154,105 @@ export type Database = {
           },
         ]
       }
+      day_closures: {
+        Row: {
+          automatic: boolean
+          business_date: string
+          card_expected: number
+          card_gap: number | null
+          card_terminal: number | null
+          cash_counted: number | null
+          cash_expected: number
+          cash_float: number | null
+          cash_gap: number | null
+          checks: NonNullable<Json>
+          closed_at: string
+          closed_by: string | null
+          establishment_id: string
+          id: string
+          notes: string | null
+          reopen_reason: string | null
+          reopened_at: string | null
+          reopened_by: string | null
+          report: NonNullable<Json>
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          automatic?: boolean
+          business_date: string
+          card_expected?: number
+          card_gap?: number | null
+          card_terminal?: number | null
+          cash_counted?: number | null
+          cash_expected?: number
+          cash_float?: number | null
+          cash_gap?: number | null
+          checks?: NonNullable<Json>
+          closed_at?: string
+          closed_by?: string | null
+          establishment_id: string
+          id?: string
+          notes?: string | null
+          reopen_reason?: string | null
+          reopened_at?: string | null
+          reopened_by?: string | null
+          report: NonNullable<Json>
+          status?: string
+        }
+        Update: {
+          automatic?: boolean
+          business_date?: string
+          card_expected?: number
+          card_gap?: number | null
+          card_terminal?: number | null
+          cash_counted?: number | null
+          cash_expected?: number
+          cash_float?: number | null
+          cash_gap?: number | null
+          checks?: NonNullable<Json>
+          closed_at?: string
+          closed_by?: string | null
+          establishment_id?: string
+          id?: string
+          notes?: string | null
+          reopen_reason?: string | null
+          reopened_at?: string | null
+          reopened_by?: string | null
+          report?: NonNullable<Json>
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "day_closures_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "establishments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "day_closures_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpi_daily"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "day_closures_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_operating_account"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "day_closures_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_revenue_calendar"
+            referencedColumns: ["establishment_id"]
+          },
+        ]
+      }
       document_counters: {
         Row: {
           establishment_id: string
@@ -6721,6 +6820,10 @@ export type Database = {
         Args: { p_from: string; p_overwrite_manual?: boolean; p_to: string }
         Returns: number
       }
+      auto_close_previous_day: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       automation_enabled: {
         Args: { p_code: string; p_est: string }
         Returns: boolean
@@ -6739,6 +6842,19 @@ export type Database = {
       catalog_price: {
         Args: { p_date: string; p_item: string; p_price_list_code: string }
         Returns: number
+      }
+      close_day: {
+        Args: {
+          p_automatic?: boolean
+          p_card_terminal?: number
+          p_cash_counted?: number
+          p_cash_float?: number
+          p_date: string
+          p_est?: string
+          p_force?: boolean
+          p_notes?: string
+        }
+        Returns: string
       }
       competitor_benchmark: {
         Args: { p_date: string; p_est: string }
@@ -6762,6 +6878,24 @@ export type Database = {
       create_quote_from_event: {
         Args: { p_event: string; p_price_list?: string }
         Returns: string
+      }
+      day_close_checks: {
+        Args: { p_date: string; p_est?: string }
+        Returns: {
+          code: string
+          detail: string
+          label: string
+          reservation_id: string
+          severity: string
+        }[]
+      }
+      day_close_report: {
+        Args: { p_date: string; p_est?: string }
+        Returns: Json
+      }
+      day_is_closed: {
+        Args: { p_date: string; p_est: string }
+        Returns: boolean
       }
       decide_recommendation: {
         Args: {
@@ -6907,6 +7041,10 @@ export type Database = {
         Returns: undefined
       }
       refresh_benchmark: { Args: Record<PropertyKey, never>; Returns: number }
+      reopen_day: {
+        Args: { p_date: string; p_reason: string }
+        Returns: undefined
+      }
       reservation_holds_inventory: {
         Args: { s: Database["public"]["Enums"]["reservation_status"] }
         Returns: boolean

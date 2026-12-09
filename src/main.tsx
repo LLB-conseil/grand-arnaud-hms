@@ -28,6 +28,7 @@ import OperatingAccount from './pages/OperatingAccount'
 import Revenue from './pages/Revenue'
 import Reports from './pages/Reports'
 import RoomingLists from './pages/RoomingLists'
+import DayClose from './pages/DayClose'
 
 function Guard({ item, children }: { item: NavItem; children: JSX.Element }) {
   const { can } = useAuth()
@@ -69,6 +70,7 @@ function AppRoutes() {
     '/revenue': <Revenue />,
     '/rapports': <Reports />,
     '/rooming-lists': <RoomingLists />,
+    '/cloture': <DayClose />,
   }
   return (
     <Routes location={location}>

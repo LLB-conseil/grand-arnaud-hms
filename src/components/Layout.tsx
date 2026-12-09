@@ -4,8 +4,7 @@ import { ErrorBoundary } from './ErrorBoundary'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   BarChart3, BedDouble, Briefcase, CalendarDays, CalendarRange, ClipboardList, Contact, FileText, Heart,
-  LayoutDashboard, ListChecks, LogOut, Menu, PieChart, Receipt, Settings, Sparkles, TrendingUp, Users, Wrench, X,
-} from 'lucide-react'
+  LayoutDashboard, ListChecks, LogOut, Menu, PieChart, Receipt, Settings, Sparkles, TrendingUp, Users, Wrench, X, ClipboardCheck } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 
 export interface NavItem { to: string; label: string; icon: typeof LayoutDashboard; perm: string; ready: boolean; anyPerm?: string[]; section?: string }
@@ -19,6 +18,7 @@ export const NAV: NavItem[] = [
   { to: '/reservations', label: 'Réservations', icon: CalendarDays, perm: 'reservations.read', ready: true, section: RES },
   { to: '/planning', label: 'Planning chambres', icon: BedDouble, perm: 'reservations.read', ready: true, section: RES },
   { to: '/clients', label: 'Clients', icon: Users, perm: 'guests.read', ready: true, section: RES },
+  { to: '/cloture', label: 'Clôture du jour', icon: ClipboardCheck, perm: 'billing.read', ready: true, section: RES },
   { to: '/menage', label: 'Ménage', icon: Sparkles, perm: 'housekeeping.read', ready: true, section: OPS },
   { to: '/maintenance', label: 'Maintenance', icon: Wrench, perm: 'maintenance.read', ready: true, section: OPS },
   { to: '/crm', label: 'CRM commercial', icon: Contact, perm: 'crm.read', ready: true, section: COM },

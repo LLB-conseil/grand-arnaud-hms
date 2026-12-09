@@ -7,6 +7,7 @@ import { fmtDate, fmtEur } from '../lib/format'
 import { INVOICE_KIND, SPACE_USAGE, contactName, fmtDateTime } from '../lib/events'
 import { guestName } from '../lib/refdata'
 import { ErrorBox, Loading } from '../components/ui'
+import { ReportView, type DayReport } from './DayClose'
 
 type Line = { label: string; section?: string | null; quantity: number; unit_price_ht: number; discount_pct: number; vat_rate: number; line_ht: number | null; line_ttc?: number | null; service_date?: string | null }
 type Party = Record<string, string | null | undefined>
@@ -30,6 +31,10 @@ export default function PrintDoc() {
       const group = must(await supabase.from('groups').select('*').eq('id', id!).single())
       const rows = must(await supabase.from('v_rooming_list').select('*').eq('group_id', id!).neq('status', 'annulee').order('room_number'))
       return { kind: 'rooming' as const, group, rows }
+    }
+    if (kind === 'cloture') {
+      const c = must(await supabase.from('day_closures').select('*').eq('id', id!).single())
+      return { kind: 'cloture' as const, c }
     }
     const sheet = must(await supabase.from('event_function_sheets').select('*').eq('event_id', id!).order('version', { ascending: false }).limit(1).maybeSingle())
     return { kind: 'fiche' as const, sheet }
@@ -81,6 +86,19 @@ export default function PrintDoc() {
               </tbody>
             </table>
             {x.group.notes && <p className="mt-4 text-xs text-nuit/70">{x.group.notes}</p>}
+          </section>
+        )}
+        {x.kind === 'cloture' && (
+          <section>
+            <h2 className="mb-1 font-serif text-2xl font-semibold">Clôture du {fmtDate(x.c.business_date)}</h2>
+            <p className="mb-4 text-xs text-nuit/60">{x.c.automatic ? 'Clôture automatique' : 'Clôturée'} le {fmtDateTime(x.c.closed_at)}{x.c.status === 'rouverte' ? ` · ROUVERTE le ${fmtDateTime(x.c.reopened_at)} (${x.c.reopen_reason ?? ''})` : ''}</p>
+            <ReportView r={x.c.report as unknown as DayReport} />
+            <table className="mt-5 w-full text-sm"><tbody>
+              <tr><td className="py-1">Espèces : fond de caisse / compté / attendu / écart</td><td className="text-right">{fmtEur(x.c.cash_float)} / {fmtEur(x.c.cash_counted)} / {fmtEur(x.c.cash_expected)} / {fmtEur(x.c.cash_gap)}</td></tr>
+              <tr><td className="py-1">Carte : terminal / attendu / écart</td><td className="text-right">{fmtEur(x.c.card_terminal)} / {fmtEur(x.c.card_expected)} / {fmtEur(x.c.card_gap)}</td></tr>
+            </tbody></table>
+            {(x.c.checks as { label: string; detail: string | null }[]).length > 0 && <div className="mt-4 text-sm"><b>Points relevés :</b><ul className="list-disc pl-5">{(x.c.checks as { label: string; detail: string | null }[]).map((k, i) => <li key={i}>{k.label}{k.detail ? ` — ${k.detail}` : ''}</li>)}</ul></div>}
+            {x.c.notes && <p className="mt-3 text-sm">Commentaire : {x.c.notes}</p>}
           </section>
         )}
         {x.kind === 'fiche' && (x.sheet ? <SheetBody sheet={x.sheet} /> : <p>Aucune fiche de fonction générée pour ce dossier.</p>)}

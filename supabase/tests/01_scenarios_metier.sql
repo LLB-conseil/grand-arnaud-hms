@@ -612,5 +612,38 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
 select pg_temp.ok((select count(*) = 0 from public.budget_details), 'Ménage : ne voit pas le budget');
 reset role;
 
+-- ---------------------------------------------------------------------
+-- Clôture journalière
+-- ---------------------------------------------------------------------
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+create temp table t_cl as select public.save_reservation(jsonb_build_object('establishment_id', (select est from ctx),
+  'channel_id', (select id from public.reservation_channels where code = 'direct'), 'status', 'confirmee', 'adults', 2,
+  'arrival_date', current_date - 1, 'departure_date', current_date + 1, 'room_type_id', (select id from public.room_types where code = 'TEST'),
+  'room_id', (select id from public.rooms where number = '2' limit 1), 'nightly_rate_ttc', 200, 'guest', jsonb_build_object('last_name', 'Cloture'))) as res;
+select pg_temp.ok((select count(*) >= 1 from public.day_close_checks(current_date - 1) where code = 'arrivee' and reservation_id = (select res from t_cl)), 'Contrôle : arrivée de la veille non enregistrée');
+select pg_temp.fails($$select public.close_day(current_date - 1)$$, 'bloquant', 'Clôture refusée tant qu''une arrivée n''est pas enregistrée');
+select pg_temp.fails($$select public.close_day(current_date - 1, null, null, null, null, true)$$, 'direction', 'Réception : ne peut pas forcer la clôture');
+update public.reservations set status = 'en_sejour' where id = (select res from t_cl);
+reset role;
+delete from public.payments where received_on = current_date - 1;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+insert into public.payments (establishment_id, reservation_id, method_id, amount, received_on)
+select est, (select res from t_cl), (select id from public.payment_methods where code = 'especes'), 100, current_date - 1 from ctx;
+create temp table t_cl_id as select public.close_day(current_date - 1, 250, 150, 0, 'test') as id
+  where not exists (select 1 from public.day_close_checks(current_date - 1) where severity = 'bloquant');
+select pg_temp.ok((select count(*) = 1 from t_cl_id where id is not null), 'Clôture de la veille');
+select pg_temp.ok((select cash_expected = 100 and cash_gap = 0 and (report->>'rooms_occupied')::int >= 1 from public.day_closures where id = (select id from t_cl_id)), 'Caisse : fond 150 + espèces 100 = 250 compté, écart 0 ; rapport figé');
+select pg_temp.fails(format($f$update public.payments set amount = 90 where received_on = current_date - 1 and reservation_id = %L$f$, (select res from t_cl)), 'clôturée', 'Encaissement d''un jour clôturé : modification refusée');
+select pg_temp.fails(format($f$insert into public.payments (establishment_id, reservation_id, method_id, amount, received_on) values (%L, %L, %L, 10, current_date - 1)$f$,
+  (select est from ctx), (select res from t_cl), (select id from public.payment_methods where code = 'especes')), 'clôturée', 'Nouvel encaissement daté d''un jour clôturé : refusé');
+select pg_temp.fails($$select public.close_day(current_date - 1)$$, 'déjà clôturée', 'Pas de double clôture');
+select pg_temp.fails($$select public.reopen_day(current_date - 1, 'erreur')$$, 'direction', 'Réception : ne peut pas rouvrir');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a6');
+select public.reopen_day(current_date - 1, 'correction de caisse');
+select pg_temp.ok(not public.day_is_closed((select est from ctx), current_date - 1), 'Direction : réouverture avec motif');
+reset role;
+select pg_temp.ok(public.auto_close_previous_day() = 1, 'Clôture automatique de la veille');
+select pg_temp.ok((select automatic from public.day_closures where business_date = current_date - 1 and status = 'cloturee'), 'Clôture automatique tracée');
+
 \o
 \echo 'TOUS LES SCÉNARIOS SONT PASSÉS'
