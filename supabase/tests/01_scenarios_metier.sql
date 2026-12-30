@@ -742,5 +742,43 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
 select pg_temp.fails($$select public.event_margin('52000000-0000-0000-0000-0000000000f1')$$, 'Droit', 'Ménage : pas d''accès aux marges');
 reset role;
 
+-- ---------- Canaux de vente ----------
+reset role;
+create temp table cx as select (select id from public.reservation_channels where code = 'booking' limit 1) bk, (select id from public.reservation_channels where code = 'airbnb' limit 1) ab,
+  (select count(*)::int from public.rooms where active and sellable) n, current_date + 200 d;
+grant select on cx to authenticated;
+update public.reservation_channels set units_for_sale = least(3, (select n from cx)) where code = 'booking';
+update public.reservation_channels set units_for_sale = (select n from cx), whole_property = true where code = 'airbnb';
+delete from public.channel_night_status;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+create temp table msg (k text, id uuid); 
+with i as (insert into public.channel_messages (establishment_id, channel_id, external_ref, last_name, arrival_date, departure_date, total_ttc)
+  select ctx.est, cx.bk, 'BK-1', 'Voyageur', cx.d, cx.d + 2, 340 from ctx, cx returning id) insert into msg select 'a', id from i;
+select pg_temp.ok((select (b->'reception'->>'pending')::int = 1 from (select public.channel_board() b) z), 'Canaux : réservation reçue → voyant réception');
+select pg_temp.fails($$insert into public.channel_messages (establishment_id, channel_id, external_ref, last_name, arrival_date, departure_date) select ctx.est, cx.bk, 'BK-1', 'Double', cx.d, cx.d + 1 from ctx, cx$$, 'duplicate', 'Canaux : même référence refusée');
+select pg_temp.ok((public.integrate_channel_message((select id from msg where k = 'a'), (select id from public.rooms where active and sellable order by sort_order, id limit 1))->>'ok')::boolean, 'Canaux : intégration dans le PMS');
+select pg_temp.ok((select r.status = 'confirmee' and r.channel_id = cx.bk and rr.nightly_rate_ttc = 170 and r.booking_conditions like 'Paiement encaissé%' from public.channel_messages m join public.reservations r on r.id = m.reservation_id join public.reservation_rooms rr on rr.reservation_id = r.id, cx where m.external_ref = 'BK-1'), 'Canaux : canal, prix et conditions de paiement repris');
+select pg_temp.fails($$select public.integrate_channel_message((select id from msg where k = 'a'), (select id from public.rooms where active limit 1))$$, 'déjà été traitée', 'Canaux : pas de double intégration');
+select pg_temp.ok((select count(*) = 1 from public.channel_board() b, jsonb_array_elements(b->'actions') a, cx where a->>'channel_id' = cx.ab::text and a->>'from_date' = cx.d::text and a->>'to_date' = (cx.d + 1)::text and a->>'action' = 'fermer'), 'Canaux : une suite vendue sur Booking → château à fermer sur Airbnb');
+select pg_temp.ok((select b->'envoi'->>'color' = 'rouge' from (select public.channel_board() b) z), 'Canaux : flèche envoi rouge');
+-- même suite, mêmes dates : rejet avec motif, sans créer de réservation
+with i as (insert into public.channel_messages (establishment_id, channel_id, external_ref, last_name, arrival_date, departure_date)
+  select ctx.est, cx.ab, 'AB-1', 'Conflit', cx.d, cx.d + 1 from ctx, cx returning id) insert into msg select 'b', id from i;
+select pg_temp.ok(not (public.integrate_channel_message((select id from msg where k = 'b'), (select id from public.rooms where active and sellable order by sort_order, id limit 1))->>'ok')::boolean, 'Canaux : suite occupée → rejet');
+select pg_temp.ok((select status = 'rejete' and error_message like 'Conflit%' and reservation_id is null from public.channel_messages where external_ref = 'AB-1') and not exists (select 1 from public.reservations where external_ref = 'AB-1'), 'Canaux : motif du rejet conservé, rien créé');
+select pg_temp.ok((select b->'reception'->>'color' = 'rouge' from (select public.channel_board() b) z), 'Canaux : flèche réception rouge sur rejet');
+select public.confirm_channel_nights(cx.ab, cx.d, cx.d + 1) from cx;
+select pg_temp.ok((select count(*) = 0 from public.channel_board() b, jsonb_array_elements(b->'actions') a, cx where a->>'channel_id' = cx.ab::text and a->>'from_date' = cx.d::text), 'Canaux : dates fermées confirmées → plus rien à faire');
+update public.reservations set status = 'annulee' where external_ref = 'BK-1';
+select pg_temp.ok((select count(*) = 1 from public.channel_board() b, jsonb_array_elements(b->'actions') a, cx where a->>'channel_id' = cx.ab::text and a->>'from_date' = cx.d::text and a->>'action' = 'rouvrir'), 'Canaux : annulation → dates à rouvrir');
+select public.confirm_channel_nights(cx.ab, cx.d, cx.d + 1) from cx;
+select pg_temp.ok((select count(*) = 0 from public.channel_night_status s, cx where s.channel_id = cx.ab), 'Canaux : réouverture confirmée');
+select public.set_channel_off_sale(cx.bk, cx.d, cx.d + 5, true) from cx;
+select pg_temp.ok((select count(*) = 0 from public.channel_board() b, jsonb_array_elements(b->'actions') a, cx where a->>'channel_id' = cx.bk::text and a->>'from_date' between cx.d::text and (cx.d + 5)::text), 'Canaux : période hors vente → aucune action demandée');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select pg_temp.fails($$select public.channel_board()$$, 'Droit', 'Ménage : pas d''accès aux canaux');
+select pg_temp.fails($$select public.channel_nights((select bk from cx), current_date, current_date)$$, 'permission', 'Canaux : fonction interne non exposée');
+reset role;
+
 \o
 \echo 'TOUS LES SCÉNARIOS SONT PASSÉS'

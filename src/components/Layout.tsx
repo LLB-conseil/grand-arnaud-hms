@@ -3,9 +3,10 @@ import { NotificationBell } from './Notifications'
 import { ErrorBoundary } from './ErrorBoundary'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
-  BarChart3, BedDouble, Briefcase, CalendarDays, CalendarRange, ClipboardList, Contact, FileText, Heart,
+  ArrowLeftRight, BarChart3, BedDouble, Briefcase, CalendarDays, CalendarRange, ClipboardList, Contact, FileText, Heart,
   LayoutDashboard, ListChecks, LogOut, Menu, PieChart, Receipt, Settings, Sparkles, TrendingUp, Users, Wrench, X, ClipboardCheck } from 'lucide-react'
 import { useAuth } from '../lib/auth'
+import { ChannelArrows } from './ChannelArrows'
 
 export interface NavItem { to: string; label: string; icon: typeof LayoutDashboard; perm: string; ready: boolean; anyPerm?: string[]; section?: string }
 
@@ -17,6 +18,7 @@ export const NAV: NavItem[] = [
   { to: '/', label: 'Tableau de bord', icon: LayoutDashboard, perm: 'staff.basic', ready: true },
   { to: '/reservations', label: 'Réservations', icon: CalendarDays, perm: 'reservations.read', ready: true, section: RES },
   { to: '/planning', label: 'Planning chambres', icon: BedDouble, perm: 'reservations.read', ready: true, section: RES },
+  { to: '/canaux', label: 'Canaux de vente', icon: ArrowLeftRight, perm: 'reservations.read', ready: true, section: RES },
   { to: '/clients', label: 'Clients', icon: Users, perm: 'guests.read', ready: true, section: RES },
   { to: '/cloture', label: 'Clôture du jour', icon: ClipboardCheck, perm: 'billing.read', ready: true, section: RES },
   { to: '/menage', label: 'Ménage', icon: Sparkles, perm: 'housekeeping.read', ready: true, section: OPS },
@@ -81,6 +83,7 @@ export function Layout() {
         <div className="text-[11px] uppercase tracking-[0.2em] text-or-light">Hotel Management System</div>
       </div>
       {nav}
+      {can('reservations.read') && <ChannelArrows onNavigate={() => setOpen(false)} />}
       <div className="border-t border-white/10 px-4 py-3 text-xs text-ivoire/70">
         <div className="truncate font-medium text-ivoire">{profile?.full_name || profile?.email}</div>
         <div className="truncate">{roles.join(', ') || 'aucun rôle'}</div>

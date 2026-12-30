@@ -10,6 +10,7 @@ import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import Planning from './pages/Planning'
 import Reservations from './pages/Reservations'
+import Channels from './pages/Channels'
 import Guests from './pages/Guests'
 import Housekeeping from './pages/Housekeeping'
 import Maintenance from './pages/Maintenance'
@@ -55,6 +56,7 @@ function AppRoutes() {
   const pages: Record<string, JSX.Element> = {
     '/reservations': <Reservations />,
     '/planning': <Planning />,
+    '/canaux': <Channels />,
     '/clients': <Guests />,
     '/menage': <Housekeeping />,
     '/maintenance': <Maintenance />,

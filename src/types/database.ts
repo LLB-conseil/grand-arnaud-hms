@@ -573,6 +573,36 @@ export type Database = {
           },
         ]
       }
+      channel_checks: {
+        Row: {
+          channel_id: string
+          checked_at: string
+          checked_by: string | null
+          id: number
+        }
+        ComputedFields: never
+        Insert: {
+          channel_id: string
+          checked_at?: string
+          checked_by?: string | null
+          id?: never
+        }
+        Update: {
+          channel_id?: string
+          checked_at?: string
+          checked_by?: string | null
+          id?: never
+        }
+        Relationships: [
+          {
+            foreignKeyName: "channel_checks_channel_id_fkey"
+            columns: ["channel_id"]
+            isOneToOne: false
+            referencedRelation: "reservation_channels"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       channel_connections: {
         Row: {
           channel_id: string
@@ -664,6 +694,178 @@ export type Database = {
             columns: ["room_id"]
             isOneToOne: false
             referencedRelation: "rooms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      channel_messages: {
+        Row: {
+          adults: number
+          arrival_date: string
+          cancellation_policy: string | null
+          channel_id: string
+          children: number
+          created_at: string
+          created_by: string | null
+          departure_date: string
+          email: string | null
+          error_message: string | null
+          establishment_id: string
+          external_ref: string | null
+          first_name: string | null
+          id: string
+          last_name: string
+          notes: string | null
+          payment_mode: string
+          payment_terms: string | null
+          phone: string | null
+          processed_at: string | null
+          reservation_id: string | null
+          status: string
+          total_ttc: number
+        }
+        ComputedFields: never
+        Insert: {
+          adults?: number
+          arrival_date: string
+          cancellation_policy?: string | null
+          channel_id: string
+          children?: number
+          created_at?: string
+          created_by?: string | null
+          departure_date: string
+          email?: string | null
+          error_message?: string | null
+          establishment_id: string
+          external_ref?: string | null
+          first_name?: string | null
+          id?: string
+          last_name: string
+          notes?: string | null
+          payment_mode?: string
+          payment_terms?: string | null
+          phone?: string | null
+          processed_at?: string | null
+          reservation_id?: string | null
+          status?: string
+          total_ttc?: number
+        }
+        Update: {
+          adults?: number
+          arrival_date?: string
+          cancellation_policy?: string | null
+          channel_id?: string
+          children?: number
+          created_at?: string
+          created_by?: string | null
+          departure_date?: string
+          email?: string | null
+          error_message?: string | null
+          establishment_id?: string
+          external_ref?: string | null
+          first_name?: string | null
+          id?: string
+          last_name?: string
+          notes?: string | null
+          payment_mode?: string
+          payment_terms?: string | null
+          phone?: string | null
+          processed_at?: string | null
+          reservation_id?: string | null
+          status?: string
+          total_ttc?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "channel_messages_channel_id_fkey"
+            columns: ["channel_id"]
+            isOneToOne: false
+            referencedRelation: "reservation_channels"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "channel_messages_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "establishments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "channel_messages_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpi_daily"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "channel_messages_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_operating_account"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "channel_messages_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_revenue_calendar"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "channel_messages_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "reservations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "channel_messages_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "v_reservation_balance"
+            referencedColumns: ["reservation_id"]
+          },
+          {
+            foreignKeyName: "channel_messages_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["reservation_id"]
+          },
+        ]
+      }
+      channel_night_status: {
+        Row: {
+          channel_id: string
+          confirmed_at: string
+          confirmed_by: string | null
+          reason: string
+          stay_date: string
+          units_open: number
+        }
+        ComputedFields: never
+        Insert: {
+          channel_id: string
+          confirmed_at?: string
+          confirmed_by?: string | null
+          reason: string
+          stay_date: string
+          units_open: number
+        }
+        Update: {
+          channel_id?: string
+          confirmed_at?: string
+          confirmed_by?: string | null
+          reason?: string
+          stay_date?: string
+          units_open?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "channel_night_status_channel_id_fkey"
+            columns: ["channel_id"]
+            isOneToOne: false
+            referencedRelation: "reservation_channels"
             referencedColumns: ["id"]
           },
         ]
@@ -4905,6 +5107,8 @@ export type Database = {
           id: string
           is_ota: boolean
           name: string
+          units_for_sale: number | null
+          whole_property: boolean
         }
         ComputedFields: never
         Insert: {
@@ -4916,6 +5120,8 @@ export type Database = {
           id?: string
           is_ota?: boolean
           name: string
+          units_for_sale?: number | null
+          whole_property?: boolean
         }
         Update: {
           active?: boolean
@@ -4926,6 +5132,8 @@ export type Database = {
           id?: string
           is_ota?: boolean
           name?: string
+          units_for_sale?: number | null
+          whole_property?: boolean
         }
         Relationships: [
           {
@@ -7242,6 +7450,17 @@ export type Database = {
         Args: { p_date: string; p_item: string; p_price_list_code: string }
         Returns: number
       }
+      channel_board: { Args: Record<PropertyKey, never>; Returns: Json }
+      channel_nights: {
+        Args: { p_channel: string; p_from: string; p_to: string }
+        Returns: {
+          base_units: number
+          confirmed: number
+          desired: number
+          reason: string
+          stay_date: string
+        }[]
+      }
       close_day: {
         Args: {
           p_automatic?: boolean
@@ -7263,6 +7482,10 @@ export type Database = {
           min_ttc: number
           n: number
         }[]
+      }
+      confirm_channel_nights: {
+        Args: { p_channel: string; p_from: string; p_to: string }
+        Returns: undefined
       }
       create_credit_note: {
         Args: { p_invoice: string; p_reason: string }
@@ -7343,6 +7566,10 @@ export type Database = {
           task_id: string
           task_status: Database["public"]["Enums"]["task_status"]
         }[]
+      }
+      integrate_channel_message: {
+        Args: { p_message: string; p_room: string }
+        Returns: Json
       }
       invoice_alive: { Args: { p_invoice: string }; Returns: boolean }
       issue_invoice: { Args: { p_invoice: string }; Returns: string }
@@ -7442,6 +7669,7 @@ export type Database = {
       }
       recompute_invoice: { Args: { p_inv: string }; Returns: undefined }
       recompute_quote: { Args: { p_quote: string }; Returns: undefined }
+      record_channel_check: { Args: { p_channel: string }; Returns: undefined }
       record_invoice_send: {
         Args: {
           p_channel: string
@@ -7515,6 +7743,15 @@ export type Database = {
       run_automations_now: { Args: Record<PropertyKey, never>; Returns: Json }
       run_daily_automations: { Args: { p_est: string }; Returns: Json }
       save_reservation: { Args: { p: Json }; Returns: string }
+      set_channel_off_sale: {
+        Args: {
+          p_channel: string
+          p_from: string
+          p_off: boolean
+          p_to: string
+        }
+        Returns: undefined
+      }
       set_room_status: {
         Args: {
           p_date?: string
@@ -7900,3 +8137,4 @@ export const Constants = {
     },
   },
 } as const
+
