@@ -4,7 +4,8 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import './index.css'
 import { AuthProvider, useAuth } from './lib/auth'
-import { Layout, NAV, canSee, type NavItem } from './components/Layout'
+import { Layout } from './components/Layout'
+import { NAV, canSee, type NavItem } from './lib/nav'
 import { Loading } from './components/ui'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
@@ -20,7 +21,7 @@ import MfaSettings, { MfaChallenge } from './pages/Mfa'
 import SetPassword from './pages/SetPassword'
 import Crm from './pages/Crm'
 import Events from './pages/Events'
-import QuotesInvoices from './pages/QuotesInvoices'
+import { Invoices, Quotes } from './pages/QuotesInvoices'
 import SpacesPlanning from './pages/SpacesPlanning'
 import FunctionSheets from './pages/FunctionSheets'
 import PrintDoc from './pages/PrintDoc'
@@ -64,7 +65,8 @@ function AppRoutes() {
     '/crm': <Crm />,
     '/mariages': <Events activity="mariage" />,
     '/seminaires': <Events activity="seminaire" />,
-    '/devis-factures': <QuotesInvoices />,
+    '/devis': <Quotes />,
+    '/factures': <Invoices />,
     '/planning-salles': <SpacesPlanning />,
     '/fiches-fonction': <FunctionSheets />,
     '/factures-fournisseurs': <SupplierInvoices />,
@@ -84,6 +86,8 @@ function AppRoutes() {
         {NAV.filter((n) => n.to !== '/').map((n) => (
           <Route key={n.to} path={n.to.slice(1)} element={<Guard item={n}>{pages[n.to] ?? <ComingSoon item={n} />}</Guard>} />
         ))}
+        {/* anciennes adresses encore présentes dans des favoris ou des alertes */}
+        <Route path="devis-factures" element={<Navigate to="/devis" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

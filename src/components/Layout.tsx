@@ -1,41 +1,11 @@
 import { useEffect, useState } from 'react'
 import { NotificationBell } from './Notifications'
 import { ErrorBoundary } from './ErrorBoundary'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import {
-  ArrowLeftRight, BarChart3, BedDouble, Briefcase, CalendarDays, CalendarRange, ClipboardList, Contact, FileText, Heart,
-  LayoutDashboard, ListChecks, LogOut, Menu, PieChart, Receipt, Settings, Sparkles, TrendingUp, Users, Wrench, X, ClipboardCheck } from 'lucide-react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { LogOut, Menu, X } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { ChannelArrows } from './ChannelArrows'
-
-export interface NavItem { to: string; label: string; icon: typeof LayoutDashboard; perm: string; ready: boolean; anyPerm?: string[]; section?: string }
-
-export const canSee = (n: NavItem, can: (p: string) => boolean) => can(n.perm) || (n.anyPerm ?? []).some(can)
-
-// Menu rangé par métier ; l'ordre des parties suit celui de la journée
-const RES = 'Réservations individuelles', OPS = 'Ménage et maintenance', COM = 'Commercial et groupes', RM = 'Revenue management', RES_FIN = 'Résultats'
-export const NAV: NavItem[] = [
-  { to: '/', label: 'Tableau de bord', icon: LayoutDashboard, perm: 'staff.basic', ready: true },
-  { to: '/reservations', label: 'Réservations', icon: CalendarDays, perm: 'reservations.read', ready: true, section: RES },
-  { to: '/planning', label: 'Planning chambres', icon: BedDouble, perm: 'reservations.read', ready: true, section: RES },
-  { to: '/canaux', label: 'Canaux de vente', icon: ArrowLeftRight, perm: 'reservations.read', ready: true, section: RES },
-  { to: '/clients', label: 'Clients', icon: Users, perm: 'guests.read', ready: true, section: RES },
-  { to: '/cloture', label: 'Clôture du jour', icon: ClipboardCheck, perm: 'billing.read', ready: true, section: RES },
-  { to: '/menage', label: 'Ménage', icon: Sparkles, perm: 'housekeeping.read', ready: true, section: OPS },
-  { to: '/maintenance', label: 'Maintenance', icon: Wrench, perm: 'maintenance.read', ready: true, section: OPS },
-  { to: '/crm', label: 'CRM commercial', icon: Contact, perm: 'crm.read', ready: true, section: COM },
-  { to: '/mariages', label: 'Mariages', icon: Heart, perm: 'events.read', ready: true, section: COM },
-  { to: '/seminaires', label: 'Séminaires', icon: Briefcase, perm: 'events.read', ready: true, section: COM },
-  { to: '/planning-salles', label: 'Planning des salles', icon: CalendarRange, perm: 'events.read', ready: true, section: COM },
-  { to: '/fiches-fonction', label: 'Fiches de fonction', icon: ClipboardList, perm: 'function_sheets.read', ready: true, section: COM },
-  { to: '/rooming-lists', label: 'Rooming lists', icon: ListChecks, perm: 'reservations.read', ready: true, section: COM },
-  { to: '/devis-factures', label: 'Devis et factures', icon: FileText, perm: 'quotes.read', ready: true, anyPerm: ['billing.read'], section: COM },
-  { to: '/revenue', label: 'Tarifs et prévisions', icon: TrendingUp, perm: 'revenue.read', ready: true, section: RM },
-  { to: '/rapports', label: 'Rapports', icon: BarChart3, perm: 'reports.read', ready: true, section: RES_FIN },
-  { to: '/compte-exploitation', label: "Compte d'exploitation", icon: PieChart, perm: 'finance.read', ready: true, section: RES_FIN },
-  { to: '/factures-fournisseurs', label: 'Factures fournisseurs', icon: Receipt, perm: 'finance.read', ready: true, section: RES_FIN },
-  { to: '/parametres', label: 'Paramètres', icon: Settings, perm: 'settings.admin', ready: true, anyPerm: ['catalog.write'], section: '' },
-]
+import { visibleGroups, type NavGroup } from '../lib/nav'
 
 export function Layout() {
   const { profile, roles, can, signOut, establishment } = useAuth()
@@ -51,28 +21,27 @@ export function Layout() {
   }, [signOut])
   const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
-  const items = NAV.filter((n) => canSee(n, can) || (n.to === '/' && roles.length > 0))
+  const groups = visibleGroups(can)
+  const current = groups.find((g) => g.items.some((n) => n.to === pathname))
 
+  const entry = (g: NavGroup) => {
+    const active = g.key === current?.key; const Icon = g.icon
+    return (
+      <Link key={g.key} to={g.items[0].to} onClick={() => setOpen(false)} aria-current={active ? 'page' : undefined}
+        className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-[15px] transition ${active ? 'bg-or/20 text-or-light' : 'text-ivoire/85 hover:bg-white/5 hover:text-ivoire'}`}>
+        <Icon size={19} strokeWidth={1.6} /><span className="flex-1">{g.label}</span>
+      </Link>)
+  }
   const nav = (
-    <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-3">
-      {items.map(({ to, label, icon: Icon, ready, section }, i) => (
-        <div key={to}>
-        {section !== undefined && section !== items[i - 1]?.section && (
-          section ? <div className="px-3 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-[0.18em] text-or-light/80">{section}</div>
-                  : <div className="mx-3 my-3 border-t border-white/10" />
-        )}
-        <NavLink
-          key={to} to={to} end={to === '/'} onClick={() => setOpen(false)}
-          className={({ isActive }) =>
-            `flex items-center gap-3 rounded-md px-3 py-2 text-sm transition ${
-              isActive ? 'bg-or/20 text-or-light' : 'text-ivoire/80 hover:bg-white/5 hover:text-ivoire'}`}
-        >
-          <Icon size={17} strokeWidth={1.6} />
-          <span className="flex-1">{label}</span>
-          {!ready && <span className="rounded bg-white/10 px-1.5 text-[10px] uppercase tracking-wide text-ivoire/50">bientôt</span>}
-        </NavLink>
-        </div>
-      ))}
+    <nav aria-label="Menu principal" className="flex flex-1 flex-col gap-1 overflow-y-auto px-2 py-4">
+      {groups.filter((g) => !g.bottom).map(entry)}
+      <div className="mt-auto pt-4">{groups.filter((g) => g.bottom).map(entry)}</div>
+    </nav>
+  )
+  const tabs = current && current.items.length > 1 && (
+    <nav aria-label={current.label} className="mb-6 flex gap-1 overflow-x-auto border-b border-beige-400">
+      {current.items.map((n) => (
+        <NavLink key={n.to} to={n.to} className={({ isActive }) => `-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm ${isActive ? 'border-or-dark font-semibold text-nuit' : 'border-transparent text-nuit/65 hover:text-nuit'}`}>{n.label}</NavLink>))}
     </nav>
   )
 
@@ -114,6 +83,7 @@ export function Layout() {
           <NotificationBell />
         </header>
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          {tabs}
           <ErrorBoundary key={pathname}><Outlet /></ErrorBoundary>
         </main>
         <footer className="px-8 pb-4 text-xs text-nuit/40">Le pilotage intelligent de notre établissement.</footer>

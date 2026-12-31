@@ -1,4 +1,4 @@
-import type { NavItem } from '../components/Layout'
+import type { NavItem } from '../lib/nav'
 import { PageHeader } from '../components/ui'
 
 const PHASE: Record<string, { phase: string; ready: string }> = {

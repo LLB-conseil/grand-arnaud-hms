@@ -10,24 +10,7 @@ import { guestName } from '../lib/refdata'
 import { Badge, Button, Empty, ErrorBox, Loading, PageHeader } from '../components/ui'
 import QuoteEditor from '../components/QuoteEditor'
 
-type Tab = 'devis' | 'factures'
-
-export default function QuotesInvoices() {
-  const { can } = useAuth()
-  const [tab, setTab] = useState<Tab>(can('quotes.read') ? 'devis' : 'factures')
-  return (
-    <>
-      <PageHeader title="Devis et factures" subtitle="Numérotation chronologique continue · documents émis non modifiables · corrections par avoir" />
-      <div className="mb-5 flex w-fit rounded-md border border-beige-400 bg-white p-0.5">
-        {can('quotes.read') && <button onClick={() => setTab('devis')} className={`rounded px-3 py-1.5 text-sm ${tab === 'devis' ? 'bg-nuit text-ivoire' : 'hover:bg-casse'}`}>Devis</button>}
-        {can('billing.read') && <button onClick={() => setTab('factures')} className={`rounded px-3 py-1.5 text-sm ${tab === 'factures' ? 'bg-nuit text-ivoire' : 'hover:bg-casse'}`}>Factures et avoirs</button>}
-      </div>
-      {tab === 'devis' ? <Quotes /> : <Invoices />}
-    </>
-  )
-}
-
-function Quotes() {
+export function Quotes() {
   const [status, setStatus] = useState<Enums<'quote_status'> | ''>('')
   const [openId, setOpenId] = useState<string | null>(null)
   const list = useData(async () => {
@@ -38,7 +21,8 @@ function Quotes() {
   }, [status], ['quotes'])
   return (
     <>
-      <select className="input mb-3 w-auto" value={status} onChange={(e) => setStatus(e.target.value as Enums<'quote_status'> | '')}>
+      <PageHeader title="Devis" subtitle="Un devis envoyé ne se modifie plus : créez une nouvelle version" />
+      <select className="input mb-3 w-auto" aria-label="Statut" value={status} onChange={(e) => setStatus(e.target.value as Enums<'quote_status'> | '')}>
         <option value="">Tous les statuts</option>{(Object.keys(QUOTE_STATUS) as Enums<'quote_status'>[]).map((s) => <option key={s} value={s}>{QUOTE_STATUS[s].label}</option>)}
       </select>
       <ErrorBox message={list.error} />
@@ -71,7 +55,7 @@ function Quotes() {
   )
 }
 
-function Invoices() {
+export function Invoices() {
   const { can } = useAuth()
   const [kind, setKind] = useState<Enums<'invoice_kind'> | ''>('')
   const [err, setErr] = useState<string | null>(null)
@@ -102,7 +86,8 @@ function Invoices() {
 
   return (
     <>
-      <select className="input mb-3 w-auto" value={kind} onChange={(e) => setKind(e.target.value as Enums<'invoice_kind'> | '')}>
+      <PageHeader title="Factures clients" subtitle="Numérotation chronologique continue · une facture émise se corrige par un avoir" />
+      <select className="input mb-3 w-auto" aria-label="Type" value={kind} onChange={(e) => setKind(e.target.value as Enums<'invoice_kind'> | '')}>
         <option value="">Tous les types</option>{Object.entries(INVOICE_KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
       </select>
       <ErrorBox message={err ?? list.error} />

@@ -10,8 +10,8 @@ const SEV: Record<string, string> = { urgent: 'border-l-rose-600', attention: 'b
 /** Où mène une alerte : la page qui permet d'agir. */
 function target(n: N): string | null {
   switch (n.link_table) {
-    case 'quotes': return '/devis-factures'
-    case 'invoices': case 'payment_schedules': return '/devis-factures'
+    case 'quotes': return '/devis'
+    case 'invoices': case 'payment_schedules': return '/factures'
     case 'leads': return '/crm'
     case 'events': return `/mariages?dossier=${n.link_id}`
     case 'reservations': case 'groups': return '/reservations'

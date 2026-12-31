@@ -19,7 +19,7 @@ export default function Crm() {
   const [tab, setTab] = useState<Tab>('pipeline')
   return (
     <>
-      <PageHeader title="CRM commercial" subtitle="Prospects, clients, entreprises, agences et prestataires" />
+      <PageHeader title="Demandes et contacts" subtitle="Prospects, clients, entreprises, agences et prestataires" />
       <div className="mb-5 flex w-fit rounded-md border border-beige-400 bg-white p-0.5">
         {([['pipeline', 'Pipeline'], ['contacts', 'Contacts'], ['prestataires', 'Prestataires']] as [Tab, string][]).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={`rounded px-3 py-1.5 text-sm ${tab === k ? 'bg-nuit text-ivoire' : 'hover:bg-casse'}`}>{l}</button>

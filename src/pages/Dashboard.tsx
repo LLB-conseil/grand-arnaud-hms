@@ -9,6 +9,7 @@ import { HK_STATUS, RESERVATION_STATUS } from '../lib/labels'
 import { guestName, roomLabel } from '../lib/refdata'
 import { Badge, Button, Card, Empty, ErrorBox, Loading, PageHeader, Stat } from '../components/ui'
 import ReservationForm from '../components/ReservationForm'
+import HomeTodo from '../components/HomeTodo'
 
 type Period = 'jour' | 'semaine' | 'mois'
 
@@ -48,7 +49,7 @@ export default function Dashboard() {
   const d = useData(async () => {
     const rooms = must(await supabase.from('rooms').select('id, name, number, sellable').eq('active', true).order('sort_order'))
     const status = must(await supabase.from('room_status').select('room_id, hk_status, occupied'))
-    const notifications = must(await supabase.from('notifications').select('id, title, body, severity, created_at').is('read_at', null).order('created_at', { ascending: false }).limit(8))
+    const notifications = must(await supabase.from('notifications').select('id, kind, link_table, title, body, severity, created_at').is('read_at', null).order('created_at', { ascending: false }).limit(30))
     if (!canRes) return { rooms, status, notifications, arrivals: [], departures: [], inHouse: 0, tonight: [], toConfirm: 0, cancelled: 0, unpaid: [], revenue: null, kpi: null }
 
     const sel = 'id, number, status, arrival_date, departure_date, eta, etd, adults, children, special_requests, guests(first_name, last_name), reservation_rooms(rooms(name, number))'
@@ -78,7 +79,11 @@ export default function Dashboard() {
     }
   }, [period, canRes], ['reservations', 'room_status', 'room_allocations', 'notifications'])
 
+  const [allFigures, setAllFigures] = useState(false)
   const x = d.data
+  // Déjà détaillées dans « Demandes à relancer » et « Paiements à suivre »
+  const inTodo = [...(can('events.read') ? ['option_expire', 'evenement_a_preparer'] : []), ...(can('crm.read') ? ['relance'] : []), ...(can('quotes.read') ? ['devis_sans_reponse'] : []), ...(can('billing.read') ? ['paiement_attendu'] : [])]
+  const alerts = (x?.notifications ?? []).filter((n) => !inTodo.includes(n.kind) || (n.kind === 'option_expire' && n.link_table !== 'events')).slice(0, 8)
   const hk = (k: string) => x?.status.filter((s) => s.hk_status === k).length ?? 0
   const occupiedTonight = x ? new Set(x.tonight.filter((a) => a.kind === 'reservation').map((a) => a.room_id)).size : 0
   const blockedTonight = x ? new Set(x.tonight.filter((a) => a.kind === 'hors_service').map((a) => a.room_id)).size : 0
@@ -90,7 +95,7 @@ export default function Dashboard() {
       <PageHeader title={`Bonjour${profile?.full_name ? ` ${profile.full_name.split(' ')[0]}` : ''}`}
         subtitle={`${establishment?.name ?? ''} · ${fmtDayLong(today)}`}
         actions={canRes && (
-          <div className="flex rounded-md border border-beige-400 bg-white p-0.5">
+          <div role="group" aria-label="Période" className="flex rounded-md border border-beige-400 bg-white p-0.5">
             {(['jour', 'semaine', 'mois'] as Period[]).map((p) => (
               <button key={p} onClick={() => setPeriod(p)} className={`rounded px-3 py-1.5 text-sm capitalize ${period === p ? 'bg-nuit text-ivoire' : 'hover:bg-casse'}`}>{p}</button>
             ))}
@@ -100,33 +105,9 @@ export default function Dashboard() {
       <ErrorBox message={actErr} />
       {d.loading && !x ? <Loading /> : x && (
         <div className="space-y-6">
-          {canRes && (
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
-              <Stat label={`Arrivées (${periodLabel})`} value={x.arrivals.length} onClick={() => navigate('/reservations')} />
-              <Stat label={`Départs (${periodLabel})`} value={x.departures.length} />
-              <Stat label="Clients présents" value={x.inHouse} />
-              <Stat label="Disponibles ce soir" value={Math.max(0, sellable - occupiedTonight - blockedTonight)} sub={`sur ${sellable} suites`} tone="good" onClick={() => navigate('/planning')} />
-              <Stat label="Occupées ce soir" value={occupiedTonight} />
-              <Stat label={`CA hébergement (${periodLabel})`} value={fmtEur(x.revenue?.ht)} sub={`HT · ${fmtEur(x.revenue?.ttc)} TTC, carnet confirmé`} />
-              <Stat label="À nettoyer" value={hk('a_nettoyer') + hk('en_cours')} tone={hk('a_nettoyer') ? 'warn' : 'default'} onClick={() => navigate('/menage')} />
-              <Stat label="Prêtes" value={hk('prete') + hk('controlee')} tone="good" />
-              <Stat label="Bloquées (maintenance)" value={blockedTonight || hk('bloquee')} tone={blockedTonight ? 'alert' : 'default'} onClick={() => navigate('/maintenance')} />
-              <Stat label="À confirmer" value={x.toConfirm} sub="demandes et options" tone={x.toConfirm ? 'warn' : 'default'} />
-              <Stat label="Paiement attendu" value={x.unpaid.length} sub="acompte manquant" tone={x.unpaid.length ? 'warn' : 'default'} />
-              <Stat label={`Annulées (${periodLabel})`} value={x.cancelled} />
-            </div>
-          )}
-          {canRes && x.kpi && (
-            <div className="grid grid-cols-3 gap-3">
-              <Stat label={`Taux d'occupation (${periodLabel})`} value={fmtPct(x.kpi.taux_occupation)} />
-              <Stat label="ADR (prix moyen HT)" value={fmtEur(x.kpi.adr_ht)} />
-              <Stat label="RevPAR HT" value={fmtEur(x.kpi.revpar_ht)} />
-            </div>
-          )}
-
           <div className="grid gap-6 xl:grid-cols-2">
             {canRes && (
-              <Card title={`Arrivées · ${periodLabel}`}>
+              <Card title={`Arrivées ${periodLabel}${x.arrivals.length ? ` (${x.arrivals.length})` : ''}`}>
                 {x.arrivals.length === 0 ? <Empty>Aucune arrivée.</Empty> : (
                   <ul className="divide-y divide-beige-200 text-sm">
                     {x.arrivals.map((r) => (
@@ -151,7 +132,7 @@ export default function Dashboard() {
               </Card>
             )}
             {canRes && (
-              <Card title={`Départs · ${periodLabel}`}>
+              <Card title={`Départs ${periodLabel}${x.departures.length ? ` (${x.departures.length})` : ''}`}>
                 {x.departures.length === 0 ? <Empty>Aucun départ.</Empty> : (
                   <ul className="divide-y divide-beige-200 text-sm">
                     {x.departures.map((r) => (
@@ -173,6 +154,33 @@ export default function Dashboard() {
                 )}
               </Card>
             )}
+          </div>
+          <HomeTodo />
+          {canRes && (
+            <section aria-label="Chiffres" className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-semibold">Chiffres</h2>
+                <button className="text-sm underline hover:text-or-dark" aria-expanded={allFigures} onClick={() => setAllFigures(!allFigures)}>{allFigures ? 'Réduire' : 'Voir tous les chiffres'}</button>
+              </div>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <Stat label="Libres ce soir" value={Math.max(0, sellable - occupiedTonight - blockedTonight)} sub={`sur ${sellable} suites`} onClick={() => navigate('/planning')} />
+                <Stat label="À nettoyer" value={hk('a_nettoyer') + hk('en_cours')} tone={hk('a_nettoyer') ? 'warn' : 'default'} onClick={() => navigate('/menage')} />
+                <Stat label={`Occupation (${periodLabel})`} value={fmtPct(x.kpi?.taux_occupation)} />
+                <Stat label={`CA hébergement (${periodLabel})`} value={fmtEur(x.revenue?.ht)} sub="HT, réservations confirmées" />
+                {allFigures && <>
+                  <Stat label="Clients présents" value={x.inHouse} />
+                  <Stat label="Occupées ce soir" value={occupiedTonight} />
+                  <Stat label="Prêtes" value={hk('prete') + hk('controlee')} />
+                  <Stat label="Bloquées (maintenance)" value={blockedTonight || hk('bloquee')} tone={blockedTonight ? 'alert' : 'default'} onClick={() => navigate('/maintenance')} />
+                  <Stat label="Réservations à confirmer" value={x.toConfirm} sub="demandes et options" tone={x.toConfirm ? 'warn' : 'default'} onClick={() => navigate('/reservations')} />
+                  <Stat label={`Annulées (${periodLabel})`} value={x.cancelled} />
+                  <Stat label="Prix moyen HT (ADR)" value={fmtEur(x.kpi?.adr_ht)} />
+                  <Stat label="RevPAR HT" value={fmtEur(x.kpi?.revpar_ht)} />
+                </>}
+              </div>
+            </section>
+          )}
+          <div className="grid gap-6 xl:grid-cols-2">
             <Card title="État des suites">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {x.rooms.map((r) => {
@@ -187,7 +195,7 @@ export default function Dashboard() {
               </div>
             </Card>
             <Card title="Alertes">
-              {x.notifications.length === 0 && x.unpaid.length === 0 ? <Empty>Aucune alerte en attente.</Empty> : (
+              {alerts.length === 0 && x.unpaid.length === 0 ? <Empty>Aucune alerte en attente.</Empty> : (
                 <ul className="space-y-2 text-sm">
                   {x.unpaid.map((u) => (
                     <li key={u.reservation_id}>
@@ -196,7 +204,7 @@ export default function Dashboard() {
                       </button>
                     </li>
                   ))}
-                  {x.notifications.map((n) => (
+                  {alerts.map((n) => (
                     <li key={n.id} className={n.severity === 'urgent' ? 'text-rose-700' : n.severity === 'attention' ? 'text-amber-800' : ''}>
                       <span className="font-medium">{n.title}</span>{n.body && <span className="text-nuit/60"> · {n.body}</span>}
                     </li>
