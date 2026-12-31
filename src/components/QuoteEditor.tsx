@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Printer, Sparkles, Trash2 } from 'lucide-react'
+import { Mail, Printer, Sparkles, Trash2 } from 'lucide-react'
 import { callAssistant, useAiAvailable } from '../lib/ai'
 import { supabase, type Enums, type Tables } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
@@ -7,6 +7,8 @@ import { humanError } from '../lib/errors'
 import { fmtDate, fmtEur, todayISO } from '../lib/format'
 import { QUOTE_STATUS, UNIT_LABEL } from '../lib/events'
 import { Badge, Button, ErrorBox, Field, Loading, Modal } from './ui'
+import SendQuote, { QuoteEmails } from './SendQuote'
+import type { MailKind } from '../lib/mail'
 
 type Quote = Tables<'quotes'>
 type Item = Tables<'quote_items'>
@@ -33,6 +35,9 @@ export default function QuoteEditor({ quoteId, onClose, onChanged, onOpenQuote }
   const draft = q?.status === 'brouillon'
   const ai = useAiAvailable() && canWrite && draft
   const [drafting, setDrafting] = useState(false)
+  const [mail, setMail] = useState<MailKind | null>(null)
+  const [sent, setSent] = useState<string | null>(null)
+  const [mailTick, setMailTick] = useState(0)
 
   async function draftIntro() {
     if (!q) return
@@ -54,7 +59,7 @@ export default function QuoteEditor({ quoteId, onClose, onChanged, onOpenQuote }
     if (qq.error) { setError(humanError(qq.error)); return }
     setQ(qq.data); setItems(it.data ?? []); setCatalog((cat.data ?? []) as CatalogItem[])
   }
-  useEffect(() => { setError(null); setQ(null); if (quoteId) void load(quoteId) }, [quoteId])
+  useEffect(() => { setError(null); setSent(null); setMail(null); setQ(null); if (quoteId) void load(quoteId) }, [quoteId])
 
   async function run<T>(p: PromiseLike<{ data: T; error: unknown }>, after?: (d: T) => void) {
     setBusy(true); setError(null)
@@ -98,13 +103,15 @@ export default function QuoteEditor({ quoteId, onClose, onChanged, onOpenQuote }
     acc[i.vat_rate] = (acc[i.vat_rate] ?? 0) + Number(i.line_ht ?? 0); return acc
   }, {}))
 
-  return (
-    <Modal open={!!quoteId} onClose={onClose} wide title={q ? `Devis ${q.number ?? '(brouillon)'} · v${q.version}` : 'Devis'}
+  return (<>
+    <Modal open={!!quoteId} onClose={mail ? () => {} : onClose} wide title={q ? `Devis ${q.number ?? '(brouillon)'} · v${q.version}` : 'Devis'}
       footer={q && <>
         <a href={`/imprimer/devis/${q.id}`} target="_blank" rel="noreferrer"><Button variant="ghost"><Printer size={15} /> Imprimer / PDF</Button></a>
-        {canWrite && draft && <Button variant="gold" busy={busy} disabled={items.length === 0}
-          onClick={() => { if (confirm("Envoyer le devis ? Il recevra son numéro définitif et ne pourra plus être modifié (une nouvelle version restera possible).")) void run(supabase.rpc('mark_quote_sent', { p_quote: q.id })) }}>Marquer comme envoyé</Button>}
+        {canWrite && draft && <Button variant="gold" disabled={busy || items.length === 0} onClick={() => setMail('devis')}><Mail size={15} /> Envoyer par e-mail</Button>}
+        {canWrite && draft && <Button variant="secondary" busy={busy} disabled={items.length === 0}
+          onClick={() => { if (confirm("Vous avez envoyé ce devis autrement (courrier, remise en main propre) ? Il recevra son numéro définitif et ne pourra plus être modifié (une nouvelle version restera possible).")) void run(supabase.rpc('mark_quote_sent', { p_quote: q.id })) }}>Déjà transmis</Button>}
         {canWrite && q.status === 'envoye' && <>
+          <Button variant="gold" disabled={busy} onClick={() => setMail('relance')}><Mail size={15} /> Relancer</Button>
           <Button variant="secondary" busy={busy} onClick={() => void run(supabase.rpc('revise_quote', { p_quote: q.id }), (id) => onOpenQuote(id as string))}>Nouvelle version</Button>
           <Button variant="secondary" busy={busy} onClick={() => { if (confirm('Le client refuse ce devis ?')) void run(supabase.from('quotes').update({ status: 'refuse' }).eq('id', q.id)) }}>Refusé</Button>
           <Button busy={busy} onClick={() => { if (confirm("Le client accepte le devis ? Le dossier passera en « confirmé », les espaces seront bloqués, la checklist et l'échéancier seront créés.")) void run(supabase.rpc('accept_quote', { p_quote: q.id, p_signature_provider: 'manuel' })) }}>Accepté par le client</Button>
@@ -114,6 +121,7 @@ export default function QuoteEditor({ quoteId, onClose, onChanged, onOpenQuote }
       {!q ? (error ? <ErrorBox message={error} /> : <Loading />) : (
         <div className="space-y-5">
           <ErrorBox message={error} />
+          {sent && <p role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900">{sent}</p>}
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Badge className={QUOTE_STATUS[q.status].cls}>{QUOTE_STATUS[q.status].label}</Badge>
             {q.sent_at && <span className="text-nuit/60">Envoyé le {fmtDate(q.sent_at)}</span>}
@@ -205,8 +213,11 @@ export default function QuoteEditor({ quoteId, onClose, onChanged, onOpenQuote }
             <Field label="Conditions d'annulation"><textarea className="input min-h-[80px]" defaultValue={q.cancellation_terms ?? ''} onBlur={(e) => e.target.value !== (q.cancellation_terms ?? '') && saveHeader({ cancellation_terms: e.target.value || null })} /></Field>
             <Field label="Modalités de paiement"><textarea className="input min-h-[80px]" defaultValue={q.payment_terms ?? ''} onBlur={(e) => e.target.value !== (q.payment_terms ?? '') && saveHeader({ payment_terms: e.target.value || null })} /></Field>
           </fieldset>
+          <QuoteEmails quoteId={q.id} tick={mailTick} />
         </div>
       )}
     </Modal>
-  )
+    {q && mail && <SendQuote quote={q} kind={mail} onClose={() => { setMail(null); setMailTick((t) => t + 1); void load(q.id); onChanged() }}
+      onSent={(m) => { setMail(null); setSent(m); setMailTick((t) => t + 1); void load(q.id); onChanged() }} />}
+  </>)
 }

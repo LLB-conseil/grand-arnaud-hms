@@ -808,6 +808,20 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
 select pg_temp.fails($$select public.channel_board()$$, 'Droit', 'Ménage : pas d''accès aux canaux');
 select pg_temp.fails($$select public.channel_nights((select bk from cx), current_date, current_date)$$, 'permission', 'Canaux : fonction interne non exposée');
 reset role;
+-- E-mails des devis
+create temp table ex as select q.id as q, q.establishment_id as est, q.contact_id as c from public.quotes q where q.contact_id is not null limit 1;
+grant select on ex to authenticated;
+insert into public.email_messages (establishment_id, kind, quote_id, contact_id, sender, recipients, subject, body) select est, 'devis', q, c, 'a@b.fr', array['x@y.fr'], 'Objet', 'Texte' from ex;
+select pg_temp.fails($$insert into public.email_messages (establishment_id, kind, quote_id, sender, recipients, subject, body) select est, 'devis', q, 'a@b.fr', array['x@y.fr'], 'o', 't' from ex$$, 'duplicate', 'E-mails : double envoi simultané refusé');
+update public.email_messages set status = 'envoye';
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+select pg_temp.ok((select count(*) = 1 from public.email_messages), 'E-mails : visibles par la direction');
+select pg_temp.fails($$insert into public.email_messages (establishment_id, kind, quote_id, sender, recipients, subject, body) select est, 'devis', q, 'a@b.fr', array['x@y.fr'], 'o', 't' from ex$$, 'permission', 'E-mails : écriture réservée au serveur');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select pg_temp.ok((select count(*) = 0 from public.email_messages), 'E-mails : invisibles pour le ménage');
+reset role;
+update public.contacts set anonymized_at = now() where id = (select c from ex) and anonymized_at is null;
+select pg_temp.ok((select body = '[anonymisé]' and recipients = array['[anonymisé]'] from public.email_messages limit 1), 'E-mails : contenu anonymisé avec le contact');
 
 \o
 \echo 'TOUS LES SCÉNARIOS SONT PASSÉS'

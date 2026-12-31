@@ -1506,6 +1506,14 @@ export type Database = {
           },
         ]
       }
+      email_messages: {
+        Row: { id: string; establishment_id: string; kind: string; quote_id: string | null; contact_id: string | null; sender: string; recipients: string[]; cc: string[]; subject: string; body: string; status: string; error: string | null; sent_by: string | null; created_at: string; finished_at: string | null }
+        Insert: { id?: string; establishment_id?: string; kind?: string; quote_id?: string | null; contact_id?: string | null; sender?: string; recipients?: string[]; cc?: string[]; subject?: string; body?: string; status?: string; error?: string | null; sent_by?: string | null; created_at?: string; finished_at?: string | null }
+        Update: { id?: string; establishment_id?: string; kind?: string; quote_id?: string | null; contact_id?: string | null; sender?: string; recipients?: string[]; cc?: string[]; subject?: string; body?: string; status?: string; error?: string | null; sent_by?: string | null; created_at?: string; finished_at?: string | null }
+        Relationships: [
+          { foreignKeyName: "email_messages_quote_id_fkey"; columns: ["quote_id"]; isOneToOne: false; referencedRelation: "quotes"; referencedColumns: ["id"] },
+        ]
+      }
       equipment: {
         Row: {
           brand: string | null

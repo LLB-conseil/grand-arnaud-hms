@@ -52,7 +52,7 @@ export default function HomeTodo() {
     const [events, leads, quotes, sched] = await Promise.all([
       seeEvents ? supabase.from('events').select(evSel).in('status', ['demande', 'option', 'confirme', 'en_cours']).gte('end_at', `${today}T00:00:00`).order('start_at').limit(300) : none,
       seeCrm ? supabase.from('leads').select('id, title, next_action, next_action_at').lte('next_action_at', today).not('stage', 'in', '(confirme,perdu,termine)').order('next_action_at').limit(50) : none,
-      seeQuotes ? supabase.from('quotes').select('id, number, title, total_ttc, sent_at, created_at, event_id, events(title, status, event_types(activity))').eq('status', 'envoye').limit(200) : none,
+      seeQuotes ? supabase.from('quotes').select('id, number, title, total_ttc, sent_at, created_at, event_id, events(title, status, event_types(activity)), email_messages(created_at, status)').eq('status', 'envoye').limit(200) : none,
       seePay ? supabase.from('payment_schedules').select('id, label, amount_ttc, due_date, event_id, events(title, status, event_types(activity)), reservations(number, status), payments(amount)').lte('due_date', addDays(today, 7)).order('due_date').limit(300) : none,
     ])
     return { events: must(events) as Ev[], leads: must(leads) as Lead[], quotes: must(quotes) as Quote[], sched: must(sched) as unknown as Sched[] }
@@ -78,9 +78,12 @@ export default function HomeTodo() {
   }
   for (const l of x.leads) follow.set(l.id, { key: l.id, title: l.title, sub: `${l.next_action || 'Relance'} · ${when(l.next_action_at!, today)}`, badge: <Badge className="bg-amber-100 text-amber-800">Relance</Badge>, to: '/crm', order: diffDays(today, l.next_action_at!) - 500 })
   for (const q of x.quotes) {
-    const sent = dayOf(q.sent_at ?? q.created_at)
+    // Compté depuis le dernier message parti : un devis relancé hier n'est pas à relancer aujourd'hui
+    const mails = q.email_messages.filter((m) => m.status === 'envoye').map((m) => m.created_at)
+    const last = mails.length ? mails.sort()[mails.length - 1] : null; const base = q.sent_at ?? q.created_at
+    const sent = dayOf(last && last > base ? last : base)
     if (sent > addDays(today, -7) || (q.event_id && follow.has(q.event_id)) || ['perdu', 'annule', 'termine'].includes(q.events?.status ?? '')) continue
-    follow.set(q.id, { key: q.id, title: q.events?.title ?? q.title ?? `Devis ${q.number ?? ''}`, sub: `Devis ${q.number ?? ''} de ${fmtEur(q.total_ttc)} sans réponse, envoyé ${when(sent, today)}`, badge: <Badge className="bg-amber-100 text-amber-800">Relance</Badge>, to: q.event_id ? file(q.event_id, q.events?.event_types?.activity) : '/devis', order: 100 })
+    follow.set(q.id, { key: q.id, title: q.events?.title ?? q.title ?? `Devis ${q.number ?? ''}`, sub: `Devis ${q.number ?? ''} de ${fmtEur(q.total_ttc)} sans réponse, dernier envoi ${when(sent, today)}`, badge: <Badge className="bg-amber-100 text-amber-800">Relance</Badge>, to: q.event_id ? file(q.event_id, q.events?.event_types?.activity) : '/devis', order: 100 })
   }
   const followRows = [...follow.values()].sort((a, b) => a.order - b.order)
 
@@ -125,5 +128,5 @@ function ChannelsTodo() {
 type Contact = { first_name: string | null; last_name: string | null; partner_first_name: string | null; partner_last_name: string | null }
 type Ev = { id: string; title: string; reference: string; status: keyof typeof EVENT_STATUS; start_at: string; end_at: string; guests_count: number | null; option_expires_at: string | null; event_types: { activity: string } | null; contacts: Contact | null }
 type Lead = { id: string; title: string; next_action: string | null; next_action_at: string | null }
-type Quote = { id: string; number: string | null; title: string | null; total_ttc: number; sent_at: string | null; created_at: string; event_id: string | null; events: { title: string; status: string; event_types: { activity: string } | null } | null }
+type Quote = { id: string; number: string | null; title: string | null; total_ttc: number; sent_at: string | null; created_at: string; event_id: string | null; events: { title: string; status: string; event_types: { activity: string } | null } | null; email_messages: { created_at: string; status: string }[] }
 type Sched = { id: string; label: string; amount_ttc: number; due_date: string; event_id: string | null; events: { title: string; status: string; event_types: { activity: string } | null } | null; reservations: { number: string; status: string } | null; payments: { amount: number }[] }
