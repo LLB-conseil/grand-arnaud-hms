@@ -95,12 +95,12 @@ export default function Portfolio({ year }: { year: number }) {
           </Card>
           <Card title="Règles de calcul">
             <ul className="list-disc space-y-1 pl-5 text-sm text-nuit/75">
-              <li><b>Réalisé</b> : factures émises, nettes des avoirs, en HT, au mois de la facture. Les factures d'acompte ne sont pas comptées (elles le seront dans la facture finale).</li>
+              <li><b>Réalisé</b> : factures émises, nettes des avoirs, en HT, au mois de la facture, et revenus saisis à la main. Les factures d'acompte ne sont pas comptées (elles le seront dans la facture finale).</li>
               <li><b>Confirmé</b> : réservations confirmées, en séjour ou terminées et événements confirmés, pas encore facturés. Nuitées au mois du séjour, extras et prestations au mois de service.</li>
               <li><b>Sécurisé</b> = réalisé + confirmé. Dès qu'un dossier est facturé, il passe de « confirmé » à « réalisé » : il n'est jamais compté deux fois. Une facture annulée par avoir le remet en « confirmé ».</li>
               <li><b>Complément à conquérir</b> = objectif − sécurisé (0 si l'objectif est atteint).</li>
               <li><b>En option</b> : demandes et options de réservation, événements en demande ou en option (prestations saisies, sinon dernier devis envoyé). Non compté dans le sécurisé.</li>
-              <li><b>Objectif</b> : lignes de revenus du budget {year} (onglet Budget), modifiables mois par mois. Restauration et boissons sont regroupées. La taxe de séjour n'est jamais comptée.</li>
+              <li><b>Objectif</b> : lignes de revenus du budget {year} (onglet Budget détaillé), modifiables mois par mois. Restauration et boissons sont regroupées. La taxe de séjour n'est jamais comptée.</li>
               <li>Mise à jour en temps réel : toute réservation, prestation, facture ou ligne de budget modifiée est reprise immédiatement.</li>
             </ul>
           </Card>

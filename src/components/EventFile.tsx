@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Printer, Trash2 } from 'lucide-react'
+import { NATURE_LABEL } from '../lib/finance'
 import { supabase, type Enums, type Tables, type Views } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { humanError } from '../lib/errors'
@@ -215,7 +216,7 @@ function ServicesTab({ e, canWrite }: { e: Ev; canWrite: boolean }) {
     ])
     return { services: must(s), catalog: must(c) }
   }, [e.id])
-  const [f, setF] = useState({ item: '', label: '', qty: e.guests_count?.toString() ?? '1', price: '', vat: '20', date: e.start_at.slice(0, 10), time: '', notes: '' })
+  const [f, setF] = useState({ item: '', label: '', qty: e.guests_count?.toString() ?? '1', price: '', vat: '20', nature: '', date: e.start_at.slice(0, 10), time: '', notes: '' })
   const [err, setErr] = useState<string | null>(null)
 
   async function pick(id: string) {
@@ -226,13 +227,14 @@ function ServicesTab({ e, canWrite }: { e: Ev; canWrite: boolean }) {
   }
   async function addService() {
     if (!f.label.trim() || f.price === '') { setErr('Libellé et prix HT obligatoires.'); return }
+    if (!f.item && !f.nature) { setErr('Choisissez le type de prestation : il range le montant dans la bonne activité du budget.'); return }
     setErr(null)
     const { error } = await supabase.from('event_services').insert({
-      event_id: e.id, item_id: f.item || null, label: f.label.trim(), quantity: Number(f.qty.replace(',', '.')) || 0,
+      event_id: e.id, item_id: f.item || null, nature: f.item ? null : (f.nature as Enums<'revenue_nature'>), label: f.label.trim(), quantity: Number(f.qty.replace(',', '.')) || 0,
       unit_price_ht: Number(f.price.replace(',', '.')) || 0, vat_rate: Number(f.vat.replace(',', '.')) || 0,
       service_date: f.date || null, service_time: f.time || null, notes: f.notes || null, sort_order: (d.data?.services.length ?? 0) + 1,
     })
-    if (error) setErr(humanError(error)); else { setF({ ...f, item: '', label: '', price: '', notes: '' }); void d.reload() }
+    if (error) setErr(humanError(error)); else { setF({ ...f, item: '', nature: '', label: '', price: '', notes: '' }); void d.reload() }
   }
   async function remove(id: string) {
     const { error } = await supabase.from('event_services').delete().eq('id', id)
@@ -280,7 +282,8 @@ function ServicesTab({ e, canWrite }: { e: Ev; canWrite: boolean }) {
           <input className="input" placeholder="TVA %" value={f.vat} onChange={(x) => setF({ ...f, vat: x.target.value })} />
           <input className="input" type="date" value={f.date} onChange={(x) => setF({ ...f, date: x.target.value })} />
           <input className="input" type="time" value={f.time} onChange={(x) => setF({ ...f, time: x.target.value })} />
-          <input className="input sm:col-span-2" placeholder="Précisions (menu, allergies…)" value={f.notes} onChange={(x) => setF({ ...f, notes: x.target.value })} />
+          {!f.item && <select className="input" aria-label="Type de prestation" value={f.nature} onChange={(x) => setF({ ...f, nature: x.target.value })}><option value="">Type *</option>{Object.entries(NATURE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
+          <input className={`input ${f.item ? 'sm:col-span-2' : ''}`} placeholder="Précisions (menu, allergies…)" value={f.notes} onChange={(x) => setF({ ...f, notes: x.target.value })} />
           <Button variant="secondary" onClick={() => void addService()}>Ajouter</Button>
           {f.item && f.price === '' && <p className="text-xs text-amber-700 sm:col-span-6">Pas de prix au catalogue pour la grille « {priceList} » : saisissez-le.</p>}
         </div>

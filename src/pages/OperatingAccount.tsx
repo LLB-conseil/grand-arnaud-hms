@@ -8,8 +8,10 @@ import { fmtEur } from '../lib/format'
 import { ACTIVITY_LABEL, MONTHS_SHORT, NATURE_LABEL, REVENUE_LINES, amountInput, downloadCsv, parseAmount } from '../lib/finance'
 import { Button, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader, Stat } from '../components/ui'
 import Portfolio, { AXES } from '../components/Portfolio'
+import BudgetBoard from '../components/BudgetBoard'
+import MonthCharges from '../components/MonthCharges'
 
-type Tab = 'compte' | 'portefeuille' | 'marges' | 'ecritures' | 'budget' | 'categories'
+type Tab = 'synthese' | 'compte' | 'portefeuille' | 'marges' | 'charges' | 'budget'
 type OA = Views<'v_operating_account'>
 type Cat = Tables<'expense_categories'>
 const thisYear = new Date().getFullYear()
@@ -20,22 +22,31 @@ const n = (v: unknown) => Number(v ?? 0)
 
 export default function OperatingAccount() {
   const { can } = useAuth()
-  const [tab, setTab] = useState<Tab>('compte')
+  const [tab, setTab] = useState<Tab>('synthese')
   const [year, setYear] = useState(defaultYear)
-  const tabs: [Tab, string, boolean][] = [['compte', "Compte d'exploitation", true], ['portefeuille', 'Portefeuille et objectifs', true], ['marges', 'Marges par activité', true], ['ecritures', 'Écritures manuelles', true], ['budget', 'Budget', true], ['categories', 'Catégories de charges', can('finance.write')]]
+  const [month, setMonth] = useState(defaultYear > thisYear ? 1 : new Date().getMonth() + 1)
+  const [saved, setSaved] = useState(0)
+  const [cats, setCats] = useState(false)
+  const tabs: [Tab, string][] = [['synthese', 'Budget et réalisé'], ['compte', 'Mois par mois'], ['charges', 'Charges'], ['budget', 'Budget détaillé'], ['portefeuille', 'Portefeuille'], ['marges', 'Marges']]
   return (
     <>
-      <PageHeader title="Compte d'exploitation" subtitle="Outil de pilotage (chiffre d'affaires facturé HT) – ne remplace pas la comptabilité de votre expert-comptable"
+      <PageHeader title="Budget et exploitation" subtitle="Outil de pilotage (chiffre d'affaires facturé HT) – ne remplace pas la comptabilité de votre expert-comptable"
         actions={<select className="input w-auto" value={year} onChange={(e) => setYear(Number(e.target.value))}>{YEARS.map((y) => <option key={y}>{y}</option>)}</select>} />
       <div className="mb-5 flex w-fit flex-wrap rounded-md border border-beige-400 bg-white p-0.5">
-        {tabs.filter((t) => t[2]).map(([k, l]) => <button key={k} onClick={() => setTab(k)} className={`rounded px-3 py-1.5 text-sm ${tab === k ? 'bg-nuit text-ivoire' : 'hover:bg-casse'}`}>{l}</button>)}
+        {tabs.map(([k, l]) => <button key={k} onClick={() => setTab(k)} className={`rounded px-3 py-1.5 text-sm ${tab === k ? 'bg-nuit text-ivoire' : 'hover:bg-casse'}`}>{l}</button>)}
       </div>
+      {tab === 'synthese' && <BudgetBoard year={year} onCharges={(m) => { setMonth(m); setTab('charges') }} />}
       {tab === 'compte' && <Account year={year} />}
       {tab === 'portefeuille' && <Portfolio year={year} />}
       {tab === 'marges' && <ActivityMargins year={year} />}
-      {tab === 'ecritures' && <Entries year={year} />}
+      {tab === 'charges' && (
+        <div className="space-y-5">
+          <MonthCharges year={year} month={month} onMonth={setMonth} onSaved={() => setSaved((x) => x + 1)} />
+          <Entries key={saved} year={year} />
+          {can('finance.write') && (cats ? <Categories /> : <button type="button" className="text-sm text-nuit/60 underline" onClick={() => setCats(true)}>Régler les catégories de charges</button>)}
+        </div>
+      )}
       {tab === 'budget' && <Budget year={year} />}
-      {tab === 'categories' && <Categories />}
     </>
   )
 }
@@ -171,7 +182,7 @@ function Entries({ year }: { year: number }) {
   const { can, establishment } = useAuth()
   const d = useData(async () => {
     const [e, c] = await Promise.all([
-      supabase.from('financial_entries').select('*, expense_categories(name)').gte('month', `${year}-01-01`).lte('month', `${year}-12-01`).order('month', { ascending: false }).order('created_at', { ascending: false }),
+      supabase.from('financial_entries').select('*, expense_categories(name)').gte('month', `${year}-01-01`).lte('month', `${year}-12-01`).eq('monthly_grid', false).order('month', { ascending: false }).order('created_at', { ascending: false }),
       supabase.from('expense_categories').select('id, name').eq('active', true).order('sort_order'),
     ])
     return { entries: must(e) as (Tables<'financial_entries'> & { expense_categories: { name: string } | null })[], cats: must(c) }
@@ -205,8 +216,8 @@ function Entries({ year }: { year: number }) {
   }
 
   return (
-    <Card title="Charges et revenus hors logiciel" actions={can('finance.write') && <Button variant="secondary" onClick={() => setOpen(true)}><Plus size={15} /> Nouvelle écriture</Button>}>
-      <p className="mb-3 text-sm text-nuit/60">Salaires, loyer, assurances, abonnements, amortissements… ou revenus non facturés ici. Montants HT, imputés au mois.</p>
+    <Card title="Autres écritures" actions={can('finance.write') && <Button variant="secondary" onClick={() => setOpen(true)}><Plus size={15} /> Nouvelle écriture</Button>}>
+      <p className="mb-3 text-sm text-nuit/60">Pour une charge répétée chaque mois, ou un revenu non facturé ici. Les montants s'ajoutent à la saisie du mois : ne comptez pas deux fois la même charge.</p>
       <ErrorBox message={err ?? d.error} />
       {d.loading && !d.data ? <Loading /> : d.data?.entries.length === 0 ? <Empty>Aucune écriture pour {year}.</Empty> : (
         <table className="w-full text-sm">
@@ -420,7 +431,7 @@ function BudgetWorkbook({ year }: { year: number }) {
   if (!shown) return <button type="button" className="text-sm text-nuit/60 underline" onClick={() => setShown(true)}>Afficher les archives (classeurs Excel importés, données 2025-2026 non utilisées comme référence)</button>
   return (
     <Card title="Archives – classeurs Excel importés" actions={<div className="flex flex-wrap gap-1">{VERSIONS.map(([k, l]) => <button key={k} type="button" onClick={() => setVersion(k)} className={`rounded px-2 py-1 text-xs ${version === k ? 'bg-nuit text-ivoire' : 'border border-beige-300 hover:bg-casse'}`}>{l}</button>)}</div>}>
-      <p className="mb-3 text-sm text-nuit/60">Archive en lecture seule : ces chiffres ne servent plus de référence. Le portefeuille et le complément à conquérir sont désormais calculés en temps réel (onglet Portefeuille et objectifs). Reprise fidèle du fichier {d.data?.[0]?.source ?? ''}.{version === 'cdr' ? ' Le résultat opérationnel du compte d\'exploitation ci-dessous correspond au résultat avant amortissements et charges financières.' : ''} Montants en € HT, nuitées en chambres-nuit.</p>
+      <p className="mb-3 text-sm text-nuit/60">Archive en lecture seule : ces chiffres ne servent plus de référence. Le portefeuille et le complément à conquérir sont désormais calculés en temps réel (onglet Portefeuille). Reprise fidèle du fichier {d.data?.[0]?.source ?? ''}.{version === 'cdr' ? ' Le résultat opérationnel du compte d\'exploitation ci-dessous correspond au résultat avant amortissements et charges financières.' : ''} Montants en € HT, nuitées en chambres-nuit.</p>
       {version === 'cdr' && d.data && d.data.length > 0 ? <CdrTable data={d.data} /> : d.loading && !d.data ? <Loading /> : rows.length === 0 ? <Empty>Aucune donnée pour cette version.</Empty> : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1100px] text-sm">
@@ -507,7 +518,7 @@ function ActivityMargins({ year }: { year: number }) {
       )}
       <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-nuit/60">
         <li>CA HT réalisé : factures émises nettes des avoirs (hors taxe de séjour).</li>
-        <li>Coûts directs d'une activité : factures fournisseurs validées et écritures dont la catégorie est rattachée à cette activité (onglet Catégories de charges), factures fournisseurs rattachées à un dossier événementiel, coûts saisis dans l'onglet Rentabilité des dossiers, coût matière du catalogue des prestations confirmées.</li>
+        <li>Coûts directs d'une activité : factures fournisseurs validées et écritures dont la catégorie est rattachée à cette activité (onglet Charges, « Régler les catégories »), factures fournisseurs rattachées à un dossier événementiel, coûts saisis dans l'onglet Rentabilité des dossiers, coût matière du catalogue des prestations confirmées.</li>
         <li>Marge sur coûts directs = CA HT − coûts directs ; taux de marge = marge ÷ CA HT. Le taux de marque commercial (marge ÷ prix de vente HT) est le même rapport ici ; le coefficient (CA ÷ coûts) figure dans chaque dossier.</li>
         <li>Frais généraux : catégories non rattachées à une activité (énergie, assurances, administration…). Résultat de gestion = total des marges − frais généraux. Évitez de saisir dans un dossier un coût déjà couvert par une facture fournisseur rattachée à ce même dossier.</li>
       </ul>

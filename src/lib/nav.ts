@@ -23,7 +23,7 @@ export const GROUPS: NavGroup[] = [
   { key: 'tarifs', label: 'Tarifs', icon: Euro, items: [item('/revenue', 'Tarifs et prévisions', 'revenue.read')] },
   { key: 'finance', label: 'Finance', icon: BarChart3, items: [
     item('/factures', 'Factures clients', 'billing.read'), item('/factures-fournisseurs', 'Factures fournisseurs', 'finance.read'),
-    item('/compte-exploitation', "Compte d'exploitation", 'finance.read'), item('/rapports', 'Rapports', 'reports.read')] },
+    item('/compte-exploitation', 'Budget et exploitation', 'finance.read'), item('/rapports', 'Rapports', 'reports.read')] },
   { key: 'exploitation', label: 'Exploitation', icon: Sparkles, items: [
     item('/menage', 'Ménage', 'housekeeping.read'), item('/maintenance', 'Maintenance', 'maintenance.read')] },
   { key: 'parametres', label: 'Paramètres', icon: Settings, bottom: true, items: [item('/parametres', 'Paramètres', 'settings.admin', ['catalog.write'])] },

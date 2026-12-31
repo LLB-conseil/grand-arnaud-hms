@@ -1954,6 +1954,7 @@ export type Database = {
           id: string
           item_id: string | null
           label: string
+          nature: Database["public"]["Enums"]["revenue_nature"] | null
           notes: string | null
           quantity: number
           service_date: string | null
@@ -1968,6 +1969,7 @@ export type Database = {
           id?: string
           item_id?: string | null
           label: string
+          nature?: Database["public"]["Enums"]["revenue_nature"] | null
           notes?: string | null
           quantity?: number
           service_date?: string | null
@@ -1981,6 +1983,7 @@ export type Database = {
           id?: string
           item_id?: string | null
           label?: string
+          nature?: Database["public"]["Enums"]["revenue_nature"] | null
           notes?: string | null
           quantity?: number
           service_date?: string | null
@@ -2546,6 +2549,64 @@ export type Database = {
           },
         ]
       }
+      expense_months: {
+        Row: {
+          done_at: string
+          done_by: string | null
+          establishment_id: string
+          month: string
+        }
+        ComputedFields: never
+        Insert: {
+          done_at?: string
+          done_by?: string | null
+          establishment_id: string
+          month: string
+        }
+        Update: {
+          done_at?: string
+          done_by?: string | null
+          establishment_id?: string
+          month?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "expense_months_done_by_fkey"
+            columns: ["done_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "expense_months_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "establishments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "expense_months_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpi_daily"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "expense_months_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_operating_account"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "expense_months_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_revenue_calendar"
+            referencedColumns: ["establishment_id"]
+          },
+        ]
+      }
       external_bookings: {
         Row: {
           conflict: boolean
@@ -2627,6 +2688,7 @@ export type Database = {
           id: string
           label: string
           month: string
+          monthly_grid: boolean
           recurring: boolean
           revenue_nature: Database["public"]["Enums"]["revenue_nature"] | null
         }
@@ -2642,6 +2704,7 @@ export type Database = {
           id?: string
           label: string
           month: string
+          monthly_grid?: boolean
           recurring?: boolean
           revenue_nature?: Database["public"]["Enums"]["revenue_nature"] | null
         }
@@ -2656,6 +2719,7 @@ export type Database = {
           id?: string
           label?: string
           month?: string
+          monthly_grid?: boolean
           recurring?: boolean
           revenue_nature?: Database["public"]["Enums"]["revenue_nature"] | null
         }
@@ -8040,6 +8104,7 @@ export type Database = {
       }
       bootstrap_admin: { Args: { p_email: string }; Returns: undefined }
       budget_axis: { Args: { p_code: string }; Returns: string }
+      budget_board: { Args: { p_year: number }; Returns: Json }
       build_function_sheet: { Args: { p_event: string }; Returns: Json }
       cancel_room_move: { Args: { p_rr: string }; Returns: undefined }
       catalog_price: {
@@ -8425,6 +8490,10 @@ export type Database = {
       save_folio: {
         Args: { p_id: string; p_name: string; p_payer: Json; p_res: string }
         Returns: string
+      }
+      save_month_charges: {
+        Args: { p_done: boolean; p_est: string; p_lines: Json; p_month: string }
+        Returns: undefined
       }
       save_quote_template: { Args: { p: Json }; Returns: string }
       save_reservation: { Args: { p: Json }; Returns: string }

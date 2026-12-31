@@ -876,6 +876,63 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
 select pg_temp.fails($$select public.reservation_account(a) from sj$$, 'Droit', 'Compte du séjour : ménage sans accès');
 select pg_temp.fails($$select public.change_room(b, current_date, (select id from rm where n = 3)) from sj$$, 'Droit', 'Chambre : ménage sans accès');
 reset role;
+-- Budget, projection et charges du mois
+reset role;
+create temp table bg as select extract(year from current_date)::int + 3 as y, (select id from public.establishments limit 1) as est,
+  (select id from public.expense_categories where code = 'PDJ' limit 1) as pdj, (select id from public.expense_categories where code = 'MKT' limit 1) as mkt;
+grant select on bg to authenticated;
+insert into public.budgets (establishment_id, year, version, line_kind, line_code, label, annual_amount_ht, reference_previous_year)
+  select est, y, 'budget', k, c, c, a, r from bg, (values ('revenu', 'ca_restauration', 12000, 9000), ('revenu', 'ca_boissons', 1200, 1000), ('revenu', 'autres_revenus', 600, null), ('charge', 'PDJ', 1200, 1100), ('charge', 'MKT', 2400, 2000)) v(k, c, a, r);
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+select public.spread_budget(b.id) from public.budgets b, bg where b.year = bg.y;
+create function pg_temp.bb(p_code text, p_key text, p_m int) returns numeric language sql as $$ select (r->p_key->>(p_m - 1))::numeric from jsonb_array_elements(public.budget_board((select y from bg))->'rows') r where r->>'code' = p_code $$;
+grant execute on all functions in schema pg_temp to authenticated;
+select pg_temp.ok(pg_temp.bb('restauration', 'budget', 5) = 1100 and pg_temp.bb('annexes', 'budget', 5) = 50, 'Budget : boissons avec la restauration, autres revenus repris');
+select pg_temp.ok((select (r->>'prev_estimate')::numeric = 10000 from jsonb_array_elements(public.budget_board((select y from bg))->'rows') r where r->>'code' = 'restauration') and (public.budget_board((select y from bg))->>'previous_is_estimate')::boolean, 'Budget : année précédente estimée');
+select public.save_month_charges(est, make_date(y, 5, 1), jsonb_build_array(jsonb_build_object('category_id', pdj, 'amount', 60), jsonb_build_object('category_id', mkt, 'amount', 250)), false) from bg;
+select pg_temp.ok(pg_temp.bb('PDJ', 'reel', 5) = 60 and pg_temp.bb('PDJ', 'projection', 5) = 100 and pg_temp.bb('MKT', 'projection', 5) = 250, 'Charges : mois incomplet → le budget reste un minimum');
+select public.save_month_charges(est, make_date(y, 5, 1), jsonb_build_array(jsonb_build_object('category_id', pdj, 'amount', 70), jsonb_build_object('category_id', mkt, 'amount', null)), true) from bg;
+select pg_temp.ok(pg_temp.bb('PDJ', 'projection', 5) = 70 and pg_temp.bb('MKT', 'projection', 5) = 0 and (select count(*) = 1 from public.financial_entries, bg where month = make_date(y, 5, 1)) and (public.budget_board((select y from bg))->'done') = '[5]', 'Charges : mois complet → la projection prend le réel, sans doublon');
+insert into public.financial_entries (establishment_id, month, direction, category_id, amount_ht, label) select est, make_date(y, 5, 1), 'charge', pdj, 30, 'Autre' from bg;
+select pg_temp.ok(pg_temp.bb('PDJ', 'reel', 5) = 100, 'Charges : la saisie du mois s''ajoute aux autres écritures');
+insert into public.financial_entries (establishment_id, month, direction, revenue_nature, amount_ht, label) select est, make_date(y, 6, 1), 'revenu', 'restauration', 5000, 'Hors logiciel' from bg;
+select pg_temp.ok(pg_temp.bb('restauration', 'reel', 6) = 5000 and pg_temp.bb('restauration', 'projection', 6) = 5000 and pg_temp.bb('restauration', 'projection', 7) = 1100, 'Budget : revenu saisi à la main compté, budget gardé pour les mois à venir');
+-- mois passé : la projection est le réel, même sous le budget
+insert into public.budgets (establishment_id, year, version, line_kind, line_code, label, annual_amount_ht) select est, y - 5, 'budget', 'revenu', 'ca_restauration', 'x', 1200 from bg;
+select public.spread_budget(b.id) from public.budgets b, bg where b.year = bg.y - 5;
+select pg_temp.ok((select sum(v::numeric) = 0 from jsonb_array_elements(public.budget_board((select y - 5 from bg))->'rows') r, jsonb_array_elements_text(r->'projection') v where r->>'code' = 'restauration'), 'Budget : mois passés → projection = réel');
+-- séjour facturé en partie : l'autre note reste dans le confirmé
+reset role; insert into public.rooms (establishment_id, room_type_id, number, name, sort_order) select establishment_id, room_type_id, 'BUD', 'Budget', 990 from public.rooms where active limit 1;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+create temp table br2 as select public.save_reservation(jsonb_build_object('establishment_id', est, 'guest', jsonb_build_object('last_name', 'Partiel'), 'channel_id', (select id from public.reservation_channels where code = 'direct' limit 1), 'status', 'confirmee', 'arrival_date', make_date(y, 3, 10), 'departure_date', make_date(y, 3, 14), 'adults', 1, 'room_type_id', (select room_type_id from public.rooms where number = 'BUD'), 'room_id', (select id from public.rooms where number = 'BUD'), 'nightly_rate_ttc', 110)) r from bg;
+create temp table bf2 as select public.save_folio(r, null, 'Société', '{"kind":"societe","name":"Partielle SA"}') f from br2;
+select public.move_account_lines(r, (select jsonb_agg(jsonb_build_object('t', 'nuit', 'id', n.reservation_room_id, 'date', n.stay_date)) from public.reservation_room_nights n join public.reservation_rooms rr on rr.id = n.reservation_room_id where rr.reservation_id = r and n.stay_date < make_date((select y from bg), 3, 12)), f) from br2, bf2;
+create temp table bi2 as select public.create_invoice_from_reservation(r, f) i from br2, bf2;
+select pg_temp.ok(pg_temp.bb('hebergement', 'confirme', 3) = 400, 'Portefeuille : un brouillon de facture ne sort rien du confirmé');
+select public.issue_invoice(i) from bi2;
+select pg_temp.ok(pg_temp.bb('hebergement', 'confirme', 3) = 200, 'Portefeuille : une note facturée, l''autre reste confirmée');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a2');
+select pg_temp.fails($$select public.save_month_charges(est, make_date(y, 5, 1), '[]', true) from bg$$, 'Droit', 'Charges : réception sans accès');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select pg_temp.fails($$select public.budget_board(2027)$$, 'Droit', 'Budget : ménage sans accès');
+reset role;
+-- Nature des prestations : les repas d'un séminaire vont en restauration
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+create temp table ns as select e.id ev, extract(year from e.start_at)::int y, date_trunc('month', e.start_at)::date m from public.events e join public.event_types t on t.id = e.event_type_id
+  where t.activity = 'seminaire' and e.status in ('demande', 'option') and not exists (select 1 from public.quotes q where q.event_id = e.id) order by e.start_at limit 1;
+select pg_temp.ok((select count(*) = 1 from ns), 'Nature : dossier de séminaire pour le test');
+create function pg_temp.na(p_axis text, p_stage text) returns numeric language sql as $$ select coalesce(sum(amount_ht), 0) from ns, public.portfolio_lines(ns.y) l where l.axis = p_axis and l.stage = p_stage and l.month = ns.m $$;
+grant execute on all functions in schema pg_temp to authenticated;
+delete from public.event_services where event_id = (select ev from ns);
+create temp table n0 as select pg_temp.na('restauration', 'option') r, pg_temp.na('seminaires', 'option') s;
+create temp table nq as select public.create_quote_from_event(ev) q from ns;
+insert into public.quote_items (quote_id, label, nature, quantity, unit_price_ht, vat_rate) select q, 'Dîner au château', 'restauration'::public.revenue_nature, 10, 80, 10 from nq union all select q, 'Privatisation soirée', 'privatisation'::public.revenue_nature, 1, 3000, 20 from nq;
+select public.mark_quote_sent(q) from nq;
+select pg_temp.ok(pg_temp.na('restauration', 'option') - (select r from n0) = 800 and pg_temp.na('seminaires', 'option') - (select s from n0) = 3000, 'Nature : devis envoyé réparti entre restauration et séminaires');
+insert into public.event_services (event_id, label, quantity, unit_price_ht, vat_rate) select ev, ' dîner au Château', 10, 80, 10 from ns union all select ev, 'Privatisation soirée', 1, 3000, 20 from ns;
+select pg_temp.ok((select string_agg(nature::text, ',' order by nature::text) = 'privatisation,restauration' from public.event_services where event_id = (select ev from ns)), 'Nature : reprise du devis du dossier');
+select pg_temp.ok(pg_temp.na('restauration', 'option') - (select r from n0) = 800 and pg_temp.na('seminaires', 'option') - (select s from n0) = 3000, 'Nature : prestations réparties de la même façon, sans double compte');
+reset role;
 -- Formulaire du site
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
 select pg_temp.fails($$select public.submit_lead('{}'::jsonb, 'x')$$, 'permission', 'Formulaire : réservé au serveur');
