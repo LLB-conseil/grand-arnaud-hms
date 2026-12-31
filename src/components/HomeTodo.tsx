@@ -51,7 +51,7 @@ export default function HomeTodo() {
     const evSel = 'id, title, reference, status, start_at, end_at, guests_count, option_expires_at, event_types(activity), contacts(first_name, last_name, partner_first_name, partner_last_name)' as const
     const [events, leads, quotes, sched] = await Promise.all([
       seeEvents ? supabase.from('events').select(evSel).in('status', ['demande', 'option', 'confirme', 'en_cours']).gte('end_at', `${today}T00:00:00`).order('start_at').limit(300) : none,
-      seeCrm ? supabase.from('leads').select('id, title, next_action, next_action_at').lte('next_action_at', today).not('stage', 'in', '(confirme,perdu,termine)').order('next_action_at').limit(50) : none,
+      seeCrm ? supabase.from('leads').select('id, title, stage, next_action, next_action_at').lte('next_action_at', today).not('stage', 'in', '(confirme,perdu,termine)').order('next_action_at').limit(50) : none,
       seeQuotes ? supabase.from('quotes').select('id, number, title, total_ttc, sent_at, created_at, event_id, events(title, status, event_types(activity)), email_messages(created_at, status)').eq('status', 'envoye').limit(200) : none,
       seePay ? supabase.from('payment_schedules').select('id, label, amount_ttc, due_date, event_id, events(title, status, event_types(activity)), reservations(number, status), payments(amount)').lte('due_date', addDays(today, 7)).order('due_date').limit(300) : none,
     ])
@@ -76,7 +76,7 @@ export default function HomeTodo() {
     if (e.status === 'option' && exp && exp <= addDays(today, 7)) follow.set(e.id, { key: e.id, title: e.title, sub: `Option ${exp < today ? 'expirée' : 'à échéance'} ${when(exp, today)}`, badge: <Badge className="bg-rose-100 text-rose-800">Option</Badge>, to: file(e.id, e.event_types?.activity), order: diffDays(today, exp) - 1000 })
     else if (e.status === 'demande' && start <= addDays(today, 45)) follow.set(e.id, { key: e.id, title: e.title, sub: `${contactName(e.contacts)} · ${fmtDate(start)}, ${start < today ? 'date en cours' : when(start, today)}`, badge: <Badge className={start <= addDays(today, 14) ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}>À confirmer</Badge>, to: file(e.id, e.event_types?.activity), order: diffDays(today, start) })
   }
-  for (const l of x.leads) follow.set(l.id, { key: l.id, title: l.title, sub: `${l.next_action || 'Relance'} · ${when(l.next_action_at!, today)}`, badge: <Badge className="bg-amber-100 text-amber-800">Relance</Badge>, to: '/crm', order: diffDays(today, l.next_action_at!) - 500 })
+  for (const l of x.leads) follow.set(l.id, { key: l.id, title: l.title, sub: `${l.next_action || 'Relance'} · ${when(l.next_action_at!, today)}`, badge: l.stage === 'demande_recue' ? <Badge className="bg-sky-100 text-sky-800">Nouvelle</Badge> : <Badge className="bg-amber-100 text-amber-800">Relance</Badge>, to: `/crm?demande=${l.id}`, order: diffDays(today, l.next_action_at!) - 500 })
   for (const q of x.quotes) {
     // Compté depuis le dernier message parti : un devis relancé hier n'est pas à relancer aujourd'hui
     const mails = q.email_messages.filter((m) => m.status === 'envoye').map((m) => m.created_at)
@@ -127,6 +127,6 @@ function ChannelsTodo() {
 
 type Contact = { first_name: string | null; last_name: string | null; partner_first_name: string | null; partner_last_name: string | null }
 type Ev = { id: string; title: string; reference: string; status: keyof typeof EVENT_STATUS; start_at: string; end_at: string; guests_count: number | null; option_expires_at: string | null; event_types: { activity: string } | null; contacts: Contact | null }
-type Lead = { id: string; title: string; next_action: string | null; next_action_at: string | null }
+type Lead = { id: string; title: string; stage: string; next_action: string | null; next_action_at: string | null }
 type Quote = { id: string; number: string | null; title: string | null; total_ttc: number; sent_at: string | null; created_at: string; event_id: string | null; events: { title: string; status: string; event_types: { activity: string } | null } | null; email_messages: { created_at: string; status: string }[] }
 type Sched = { id: string; label: string; amount_ttc: number; due_date: string; event_id: string | null; events: { title: string; status: string; event_types: { activity: string } | null } | null; reservations: { number: string; status: string } | null; payments: { amount: number }[] }

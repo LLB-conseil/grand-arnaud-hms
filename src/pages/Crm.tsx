@@ -1,8 +1,8 @@
 import AiDraftReply from '../components/AiDraftReply'
 import GdprActions from '../components/GdprActions'
 import { useAiAvailable } from '../lib/ai'
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus, Search, Sparkles } from 'lucide-react'
 import { supabase, type Enums, type Tables } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
@@ -40,6 +40,10 @@ function Pipeline() {
   const { can } = useAuth()
   const [showClosed, setShowClosed] = useState(false)
   const [edit, setEdit] = useState<{ open: boolean; id?: string | null }>({ open: false })
+  // Lien direct depuis l'accueil ou une alerte ; l'adresse est nettoyée pour ne pas rouvrir la fiche ensuite
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('demande')
+  useEffect(() => { if (asked) { setEdit({ open: true, id: asked }); setParams({}, { replace: true }) } }, [asked, setParams])
   const leads = useData(async () => must(await supabase.from('leads')
     .select('*, contacts(first_name, last_name, partner_first_name, partner_last_name, email, phone), event_types(name, activity)')
     .order('desired_date', { nullsFirst: false })) as LeadRow[], [], ['leads'])

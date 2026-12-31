@@ -808,6 +808,21 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
 select pg_temp.fails($$select public.channel_board()$$, 'Droit', 'Ménage : pas d''accès aux canaux');
 select pg_temp.fails($$select public.channel_nights((select bk from cx), current_date, current_date)$$, 'permission', 'Canaux : fonction interne non exposée');
 reset role;
+-- Formulaire du site
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+select pg_temp.fails($$select public.submit_lead('{}'::jsonb, 'x')$$, 'permission', 'Formulaire : réservé au serveur');
+reset role;
+create function pg_temp.lead(j jsonb, ip text) returns text language sql as $$ select coalesce(r->>'reason', r->>'ok') from (select public.submit_lead('{"kind":"mariage","first_name":"Léa","last_name":"Exemple","email":"lea.form@exemple.fr","phone":"06","date":"","date_alt":"","guests":"","message":"","company":"","flexible":false,"rooms":true}'::jsonb || j, ip) r) x $$;
+select pg_temp.ok(pg_temp.lead(jsonb_build_object('date', (current_date + 300)::text, 'guests', '90', 'message', 'Bonjour'), 'a') = 'true', 'Formulaire : demande reçue');
+select pg_temp.ok((select l.stage = 'demande_recue' and l.title = 'Mariage – Léa Exemple' and l.guests_count = 90 and l.desired_date = current_date + 300 and l.next_action_at is not null and l.needs like '%hébergement%Bonjour' and c.category = 'prospect_mariage' and c.source = 'Site internet'
+  from public.leads l join public.contacts c on c.id = l.contact_id where c.email = 'lea.form@exemple.fr'), 'Formulaire : demande et contact bien remplis');
+select pg_temp.ok(exists (select 1 from public.notifications where kind = 'demande_site'), 'Formulaire : équipe prévenue');
+select pg_temp.lead(jsonb_build_object('date', (current_date + 300)::text), 'a');
+select pg_temp.ok(pg_temp.lead('{"kind":"soiree","email":"LEA.form@exemple.fr","company":"Fictive SA","last_name":"Autre"}', 'a') = 'true', 'Formulaire : deuxième projet du même contact');
+select pg_temp.ok((select count(*) = 2 and count(distinct contact_id) = 1 from public.leads where contact_id in (select id from public.contacts where lower(email) = 'lea.form@exemple.fr')) and (select last_name = 'Exemple' from public.contacts where email = 'lea.form@exemple.fr'), 'Formulaire : pas de doublon, fiche existante intacte');
+select pg_temp.ok(pg_temp.lead('{"email":"nul"}', 'b') = 'champs' and pg_temp.lead('{"date":"2020-01-01"}', 'b') = 'champs' and pg_temp.lead('{"date":"pas une date"}', 'b') = 'champs' and pg_temp.lead('{"guests":"-3"}', 'b') = 'champs' and pg_temp.lead('{"kind":"autre"}', 'b') = 'champs', 'Formulaire : valeurs fausses refusées');
+select pg_temp.lead(jsonb_build_object('email', 'x' || g || '@exemple.fr'), 'c') from generate_series(1, 5) g;
+select pg_temp.ok(pg_temp.lead('{"email":"x6@exemple.fr"}', 'c') = 'trop' and pg_temp.lead('{"email":"x7@exemple.fr"}', 'd') = 'true', 'Formulaire : envois répétés bloqués, les autres passent');
 -- Modèles de devis
 create temp table tx as select (select id from public.establishments limit 1) as est;
 with t as (insert into public.quote_templates (establishment_id, name, activity, intro_text, deposit_pct, validity_days, photo_paths) select est, 'Test', 'seminaire', 'Bonjour', 40, 10, array['devis/a.jpg'] from tx returning id)

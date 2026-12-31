@@ -12,7 +12,7 @@ function target(n: N): string | null {
   switch (n.link_table) {
     case 'quotes': return '/devis'
     case 'invoices': case 'payment_schedules': return '/factures'
-    case 'leads': return '/crm'
+    case 'leads': return `/crm?demande=${n.link_id}`
     case 'events': return `/mariages?dossier=${n.link_id}`
     case 'reservations': case 'groups': return '/reservations'
     case 'supplier_invoices': return '/factures-fournisseurs'

@@ -82,7 +82,7 @@ export default function Dashboard() {
   const [allFigures, setAllFigures] = useState(false)
   const x = d.data
   // Déjà détaillées dans « Demandes à relancer » et « Paiements à suivre »
-  const inTodo = [...(can('events.read') ? ['option_expire', 'evenement_a_preparer'] : []), ...(can('crm.read') ? ['relance'] : []), ...(can('quotes.read') ? ['devis_sans_reponse'] : []), ...(can('billing.read') ? ['paiement_attendu'] : [])]
+  const inTodo = [...(can('events.read') ? ['option_expire', 'evenement_a_preparer'] : []), ...(can('crm.read') ? ['relance', 'demande_site'] : []), ...(can('quotes.read') ? ['devis_sans_reponse'] : []), ...(can('billing.read') ? ['paiement_attendu'] : [])]
   const alerts = (x?.notifications ?? []).filter((n) => !inTodo.includes(n.kind) || (n.kind === 'option_expire' && n.link_table !== 'events')).slice(0, 8)
   const hk = (k: string) => x?.status.filter((s) => s.hk_status === k).length ?? 0
   const occupiedTonight = x ? new Set(x.tonight.filter((a) => a.kind === 'reservation').map((a) => a.room_id)).size : 0
