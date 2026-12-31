@@ -4,10 +4,11 @@ import { useAuth } from '../lib/auth'
 import { resetAiCache } from '../lib/ai'
 import { humanError } from '../lib/errors'
 import { must, useData } from '../lib/useData'
+import QuoteTemplates from '../components/QuoteTemplates'
 import { Badge, Button, Card, ErrorBox, Field, Loading, Modal, PageHeader } from '../components/ui'
 
 type Room = Tables<'rooms'>
-type Tab = 'chambres' | 'espaces' | 'catalogue' | 'etablissement' | 'canaux' | 'automatisations' | 'utilisateurs'
+type Tab = 'chambres' | 'espaces' | 'catalogue' | 'modeles' | 'etablissement' | 'canaux' | 'automatisations' | 'utilisateurs'
 
 export default function Settings() {
   const { can } = useAuth()
@@ -17,13 +18,14 @@ export default function Settings() {
     <>
       <PageHeader title="Paramètres" subtitle="Configuration de l'établissement" />
       <div className="mb-5 flex w-fit flex-wrap rounded-md border border-beige-400 bg-white p-0.5">
-        {([['chambres', 'Suites'], ['espaces', 'Espaces'], ['catalogue', 'Catalogue et tarifs'], ['etablissement', 'Établissement et facturation'], ['canaux', 'Canaux et commissions'], ['automatisations', 'Automatisations et IA'], ['utilisateurs', 'Utilisateurs']] as [Tab, string][]).filter(([k]) => admin || k === 'catalogue').map(([k, l]) => (
+        {([['chambres', 'Suites'], ['espaces', 'Espaces'], ['catalogue', 'Catalogue et tarifs'], ['modeles', 'Modèles de devis'], ['etablissement', 'Établissement et facturation'], ['canaux', 'Canaux et commissions'], ['automatisations', 'Automatisations et IA'], ['utilisateurs', 'Utilisateurs']] as [Tab, string][]).filter(([k]) => admin || k === 'catalogue' || k === 'modeles').map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={`rounded px-3 py-1.5 text-sm ${tab === k ? 'bg-nuit text-ivoire' : 'hover:bg-casse'}`}>{l}</button>
         ))}
       </div>
       {tab === 'chambres' && <RoomsSettings />}
       {tab === 'espaces' && <SpacesSettings />}
       {tab === 'catalogue' && <CatalogSettings />}
+      {tab === 'modeles' && <QuoteTemplates />}
       {tab === 'automatisations' && <AutomationSettings />}
       {tab === 'utilisateurs' && <UsersSettings />}
       {tab === 'etablissement' && <EstablishmentSettings />}

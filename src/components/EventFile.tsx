@@ -293,15 +293,17 @@ function ServicesTab({ e, canWrite }: { e: Ev; canWrite: boolean }) {
 function MoneyTab({ e, onOpenQuote, onChanged }: { e: Ev; onOpenQuote: (id: string) => void; onChanged: () => void }) {
   const { can, establishment } = useAuth()
   const d = useData(async () => {
-    const [q, bal, sch, inv, pay, pm] = await Promise.all([
+    const [q, bal, sch, inv, pay, pm, tpl] = await Promise.all([
       supabase.from('quotes').select('id, number, version, status, total_ht, total_ttc, sent_at, accepted_at, created_at').eq('event_id', e.id).order('version', { ascending: false }),
       can('billing.read') || can('quotes.read') ? supabase.from('v_event_balance').select('*').eq('event_id', e.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
       supabase.from('payment_schedules').select('*').eq('event_id', e.id).order('due_date'),
       can('billing.read') ? supabase.from('invoices').select('id, kind, status, number, issue_date, total_ttc').eq('event_id', e.id).order('created_at') : Promise.resolve({ data: [], error: null }),
       can('billing.read') ? supabase.from('payments').select('*, payment_methods(name)').eq('event_id', e.id).order('received_on') : Promise.resolve({ data: [], error: null }),
       supabase.from('payment_methods').select('id, name').eq('active', true).order('name'),
+      can('quotes.write') ? supabase.from('quote_templates').select('id, name, activity, quote_template_items(per_person)').eq('active', true).order('sort_order') : Promise.resolve({ data: [], error: null }),
     ])
     return {
+      templates: must(tpl),
       quotes: must(q), balance: (bal.data ?? null) as Views<'v_event_balance'> | null, schedules: must(sch),
       invoices: (inv.data ?? []) as Pick<Tables<'invoices'>, 'id' | 'kind' | 'status' | 'number' | 'issue_date' | 'total_ttc'>[],
       payments: (pay.data ?? []) as (Tables<'payments'> & { payment_methods: { name: string } | null })[], methods: pm.data ?? [],
@@ -318,6 +320,9 @@ function MoneyTab({ e, onOpenQuote, onChanged }: { e: Ev; onOpenQuote: (id: stri
     if (error) { setErr(humanError(error)); return }
     after?.(data); void d.reload(); onChanged()
   }
+  const [tplOpen, setTplOpen] = useState(false)
+  const [tplId, setTplId] = useState('')
+  const [guests, setGuests] = useState(e.guests_count?.toString() ?? '')
   const paidFor = (sid: string) => (d.data?.payments ?? []).filter((p) => p.schedule_id === sid).reduce((t, p) => t + Number(p.amount), 0)
   const x = d.data
   const hasAccepted = x?.quotes.some((q) => q.status === 'accepte')
@@ -341,7 +346,16 @@ function MoneyTab({ e, onOpenQuote, onChanged }: { e: Ev; onOpenQuote: (id: stri
               <h3 className="text-lg font-semibold">Devis</h3>
               {can('quotes.write') && !hasAccepted && <Button variant="secondary" busy={busy}
                 onClick={() => void run(supabase.rpc('create_quote_from_event', { p_event: e.id }), (id) => onOpenQuote(id as string))}>Créer un devis depuis les prestations</Button>}
+              {can('quotes.write') && !hasAccepted && x.templates.length > 0 && <Button variant="gold" aria-expanded={tplOpen} onClick={() => setTplOpen(!tplOpen)}>Créer depuis un modèle</Button>}
             </div>
+            {tplOpen && !hasAccepted && (
+              <div className="mb-3 grid items-end gap-3 rounded-md border border-beige-400 bg-white p-3 sm:grid-cols-4">
+                <div className="sm:col-span-2"><Field label="Modèle"><select className="input" value={tplId} onChange={(z) => setTplId(z.target.value)}><option value="">Choisir…</option>{x.templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field></div>
+                <Field label="Participants"><input className="input" type="number" min={1} value={guests} onChange={(z) => setGuests(z.target.value)} /></Field>
+                <Button busy={busy} disabled={!tplId || (!(Number(guests) > 0) && !!x.templates.find((t) => t.id === tplId)?.quote_template_items.some((i) => i.per_person))}
+                  onClick={() => void run(supabase.rpc('create_quote_from_template', { p_event: e.id, p_template: tplId, p_guests: Number(guests) > 0 ? Number(guests) : undefined }), (id) => { setTplOpen(false); onOpenQuote(id as string) })}>Créer le devis</Button>
+              </div>
+            )}
             <ul className="divide-y divide-beige-200 rounded-md border border-beige-200 bg-white text-sm">
               {x.quotes.map((q) => (
                 <li key={q.id}><button className="flex w-full items-center justify-between px-3 py-2 text-left hover:bg-casse" onClick={() => onOpenQuote(q.id)}>

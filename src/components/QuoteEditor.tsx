@@ -14,7 +14,7 @@ type Quote = Tables<'quotes'>
 type Item = Tables<'quote_items'>
 type Nature = Enums<'revenue_nature'>
 
-const NATURES: [Nature, string][] = [
+export const NATURES: [Nature, string][] = [
   ['location_espace', 'Location espace'], ['privatisation', 'Privatisation'], ['restauration', 'Restauration'], ['boissons', 'Boissons'],
   ['petit_dejeuner', 'Petit-déjeuner'], ['hebergement', 'Hébergement'], ['materiel', 'Matériel'], ['activite', 'Activité'],
   ['prestation', 'Prestation'], ['taxe_sejour', 'Taxe de séjour'], ['frais', 'Frais'], ['autre', 'Autre'],
@@ -107,11 +107,11 @@ export default function QuoteEditor({ quoteId, onClose, onChanged, onOpenQuote }
     <Modal open={!!quoteId} onClose={mail ? () => {} : onClose} wide title={q ? `Devis ${q.number ?? '(brouillon)'} · v${q.version}` : 'Devis'}
       footer={q && <>
         <a href={`/imprimer/devis/${q.id}`} target="_blank" rel="noreferrer"><Button variant="ghost"><Printer size={15} /> Imprimer / PDF</Button></a>
-        {canWrite && draft && <Button variant="gold" disabled={busy || items.length === 0} onClick={() => setMail('devis')}><Mail size={15} /> Envoyer par e-mail</Button>}
+        {canWrite && draft && q.origin !== 'labevent' && <Button variant="gold" disabled={busy || items.length === 0} onClick={() => setMail('devis')}><Mail size={15} /> Envoyer par e-mail</Button>}
         {canWrite && draft && <Button variant="secondary" busy={busy} disabled={items.length === 0}
           onClick={() => { if (confirm("Vous avez envoyé ce devis autrement (courrier, remise en main propre) ? Il recevra son numéro définitif et ne pourra plus être modifié (une nouvelle version restera possible).")) void run(supabase.rpc('mark_quote_sent', { p_quote: q.id })) }}>Déjà transmis</Button>}
         {canWrite && q.status === 'envoye' && <>
-          <Button variant="gold" disabled={busy} onClick={() => setMail('relance')}><Mail size={15} /> Relancer</Button>
+          {q.origin !== 'labevent' && <Button variant="gold" disabled={busy} onClick={() => setMail('relance')}><Mail size={15} /> Relancer</Button>}
           <Button variant="secondary" busy={busy} onClick={() => void run(supabase.rpc('revise_quote', { p_quote: q.id }), (id) => onOpenQuote(id as string))}>Nouvelle version</Button>
           <Button variant="secondary" busy={busy} onClick={() => { if (confirm('Le client refuse ce devis ?')) void run(supabase.from('quotes').update({ status: 'refuse' }).eq('id', q.id)) }}>Refusé</Button>
           <Button busy={busy} onClick={() => { if (confirm("Le client accepte le devis ? Le dossier passera en « confirmé », les espaces seront bloqués, la checklist et l'échéancier seront créés.")) void run(supabase.rpc('accept_quote', { p_quote: q.id, p_signature_provider: 'manuel' })) }}>Accepté par le client</Button>
@@ -121,6 +121,7 @@ export default function QuoteEditor({ quoteId, onClose, onChanged, onOpenQuote }
       {!q ? (error ? <ErrorBox message={error} /> : <Loading />) : (
         <div className="space-y-5">
           <ErrorBox message={error} />
+          {q.origin === 'labevent' && <p className="rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-900">Ce devis vient de LabEvent. Envoyez-le et modifiez-le dans LabEvent ; mettez seulement son statut à jour ici.</p>}
           {sent && <p role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900">{sent}</p>}
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Badge className={QUOTE_STATUS[q.status].cls}>{QUOTE_STATUS[q.status].label}</Badge>

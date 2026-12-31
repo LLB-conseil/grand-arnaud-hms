@@ -4816,8 +4816,22 @@ export type Database = {
           },
         ]
       }
+      quote_template_items: {
+        Row: { id: string; template_id: string; section: string | null; label: string; description: string | null; nature: Database["public"]["Enums"]["revenue_nature"]; per_person: boolean; quantity: number; unit: string | null; unit_price_ht: number; vat_rate: number; sort_order: number }
+        Insert: { id?: string; template_id?: string; section?: string | null; label?: string; description?: string | null; nature?: Database["public"]["Enums"]["revenue_nature"]; per_person?: boolean; quantity?: number; unit?: string | null; unit_price_ht?: number; vat_rate?: number; sort_order?: number }
+        Update: { id?: string; template_id?: string; section?: string | null; label?: string; description?: string | null; nature?: Database["public"]["Enums"]["revenue_nature"]; per_person?: boolean; quantity?: number; unit?: string | null; unit_price_ht?: number; vat_rate?: number; sort_order?: number }
+        Relationships: [{ foreignKeyName: "quote_template_items_template_id_fkey"; columns: ["template_id"]; isOneToOne: false; referencedRelation: "quote_templates"; referencedColumns: ["id"] }]
+      }
+      quote_templates: {
+        Row: { id: string; establishment_id: string; name: string; activity: Database["public"]["Enums"]["revenue_activity"]; intro_text: string | null; commercial_terms: string | null; cancellation_terms: string | null; payment_terms: string | null; deposit_pct: number; validity_days: number; photo_paths: string[]; active: boolean; sort_order: number; updated_at: string }
+        Insert: { id?: string; establishment_id?: string; name?: string; activity?: Database["public"]["Enums"]["revenue_activity"]; intro_text?: string | null; commercial_terms?: string | null; cancellation_terms?: string | null; payment_terms?: string | null; deposit_pct?: number; validity_days?: number; photo_paths?: string[]; active?: boolean; sort_order?: number; updated_at?: string }
+        Update: { id?: string; establishment_id?: string; name?: string; activity?: Database["public"]["Enums"]["revenue_activity"]; intro_text?: string | null; commercial_terms?: string | null; cancellation_terms?: string | null; payment_terms?: string | null; deposit_pct?: number; validity_days?: number; photo_paths?: string[]; active?: boolean; sort_order?: number; updated_at?: string }
+        Relationships: []
+      }
       quotes: {
         Row: {
+          origin: string
+          photo_paths: string[]
           accepted_at: string | null
           activity: Database["public"]["Enums"]["revenue_activity"]
           cancellation_terms: string | null
@@ -4854,6 +4868,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          origin?: string
+          photo_paths?: string[]
           accepted_at?: string | null
           activity: Database["public"]["Enums"]["revenue_activity"]
           cancellation_terms?: string | null
@@ -4889,6 +4905,8 @@ export type Database = {
           version?: number
         }
         Update: {
+          origin?: string
+          photo_paths?: string[]
           accepted_at?: string | null
           activity?: Database["public"]["Enums"]["revenue_activity"]
           cancellation_terms?: string | null
@@ -7681,6 +7699,8 @@ export type Database = {
       confirm_channel_rates: { Args: { p_channel: string; p_from: string; p_room_type: string; p_to: string }; Returns: number }
       rate_board: { Args: { p_from: string; p_room_type: string; p_to: string }; Returns: Json }
       set_channel_rate_plan: { Args: { p_channel: string; p_plan: string }; Returns: undefined }
+      create_quote_from_template: { Args: { p_event: string; p_template: string; p_guests?: number }; Returns: string }
+      save_quote_template: { Args: { p: Json }; Returns: string }
       record_invoice_send: {
         Args: {
           p_channel: string

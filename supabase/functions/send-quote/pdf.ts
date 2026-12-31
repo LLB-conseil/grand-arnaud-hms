@@ -12,7 +12,7 @@ export const person = (c: any) => {
   return b ? `${a} & ${b}` : a
 }
 
-export async function quotePdf(lib: any, { est, q, items }: QuoteDoc): Promise<Uint8Array> {
+export async function quotePdf(lib: any, { est, q, items }: QuoteDoc, photos: { bytes: Uint8Array; png: boolean }[] = []): Promise<Uint8Array> {
   const { PDFDocument, StandardFonts, rgb } = lib
   const doc = await PDFDocument.create()
   const F = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold), T = await doc.embedFont(StandardFonts.TimesRomanBold)
@@ -116,6 +116,18 @@ export async function quotePdf(lib: any, { est, q, items }: QuoteDoc): Promise<U
   for (const [x, t] of [[M, `Pour le ${est.name ?? 'Château Grand Arnaud'}`], [M + w2 + 16, 'Bon pour accord, date et signature du client']] as [number, string][]) {
     page.drawRectangle({ x, y: y - 74, width: w2, height: 78, borderColor: line, borderWidth: .9 })
     page.drawText(clean(t), { x: x + 8, y: y - 10, size: 8.5, font: F, color: navy })
+  }
+  // Photos du château : une page à part, deux par rangée
+  const imgs: any[] = []
+  for (const p of photos) { try { imgs.push(p.png ? await doc.embedPng(p.bytes) : await doc.embedJpg(p.bytes)) } catch { /* image illisible : ignorée */ } }
+  if (imgs.length) {
+    page = doc.addPage([W, H]); y = H - M - 14
+    put('Le château en images', M, { font: T, size: 15 }); y -= 10; rule(gold, 1.2); y -= 16
+    const cols = imgs.length === 1 ? 1 : 2, g = 12, bw = (R - M - g * (cols - 1)) / cols, bh = cols === 1 ? 340 : 205
+    imgs.forEach((im, i) => {
+      const k = Math.min(bw / im.width, bh / im.height), w = im.width * k, h = im.height * k   // jamais déformée ni coupée
+      page.drawImage(im, { x: M + (i % cols) * (bw + g) + (bw - w) / 2, y: y - Math.floor(i / cols) * (bh + g) - bh + (bh - h) / 2, width: w, height: h })
+    })
   }
   const pages = doc.getPages()
   pages.forEach((p: any, i: number) => { const t = clean(`${q.number ? `Devis ${q.number}` : 'Devis'} · page ${i + 1} / ${pages.length}`); p.drawText(t, { x: R - F.widthOfTextAtSize(t, 7.5), y: 26, size: 7.5, font: F, color: grey }) })

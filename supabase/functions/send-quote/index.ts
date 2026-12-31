@@ -62,10 +62,19 @@ Deno.serve(async (req) => {
       return { q: q.data, items: items.data, est: est.data }
     }
     let d = await load()
+    // Photos choisies dans le modèle (dossier « devis/ » uniquement) ; une photo illisible n'empêche pas l'envoi
+    const photos: { bytes: Uint8Array; png: boolean }[] = []
+    let weight = 0
+    for (const path of ((d.q.photo_paths ?? []) as string[]).filter((p) => /^devis\/[\w.-]+\.(jpe?g|png)$/i.test(p)).slice(0, 6)) {
+      const f = await admin.storage.from('branding').download(path)
+      if (f.error || !f.data || weight + f.data.size > 2_000_000) { console.warn('photo ignorée', path); continue }
+      weight += f.data.size; photos.push({ bytes: new Uint8Array(await f.data.arrayBuffer()), png: /png$/i.test(path) })
+    }
 
-    if (body.action === 'preview') return json({ pdf: encodeBase64(await quotePdf(PDFLib, d)) })
+    if (body.action === 'preview') return json({ pdf: encodeBase64(await quotePdf(PDFLib, d, photos)) })
     if (body.action !== 'send') throw new HttpError(400, 'Action inconnue.')
 
+    if (d.q.origin === 'labevent') throw new HttpError(409, "Ce devis vient de LabEvent : envoyez-le ou relancez-le depuis LabEvent.")
     const kind = body.kind === 'relance' ? 'relance' : 'devis'
     const to = list(body.to), cc = list(body.cc), subject = String(body.subject ?? '').replace(/[\r\n]+/g, ' ').trim(), text = String(body.body ?? '').trim()
     if (!to.length) throw new HttpError(400, "Indiquez l'adresse du client.")
@@ -94,7 +103,7 @@ Deno.serve(async (req) => {
         if (m.error) throw new HttpError(400, m.error.message)
         d = await load()
       }
-      const pdf = encodeBase64(await quotePdf(PDFLib, d))
+      const pdf = encodeBase64(await quotePdf(PDFLib, d, photos))
       const html = `<div style="font-family:Calibri,Arial,sans-serif;font-size:15px;color:#1B2A41">${text.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')}</div>`
       const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(sender)}/sendMail`, {
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

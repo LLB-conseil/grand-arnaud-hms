@@ -160,14 +160,14 @@ select pg_temp.fails($$insert into public.payments (establishment_id, method_id,
 create temp table t_inv as select public.create_invoice_from_reservation('20000000-0000-0000-0000-000000000001') as id;
 select pg_temp.ok((select abs(total_ttc - 396) <= 0.02 from public.invoices where id = (select id from t_inv)), 'Facture brouillon : TTC = 396 €');
 select pg_temp.fails($$update public.invoices set status = 'emise' where id = (select id from t_inv)$$, 'issue_invoice', 'Émission directe interdite');
-select pg_temp.ok(public.issue_invoice((select id from t_inv)) = 'FAC-' || extract(year from current_date) || '-00001', 'Numérotation chronologique FAC-AAAA-00001');
+select pg_temp.ok(public.issue_invoice((select id from t_inv)) = 'FGA-' || extract(year from current_date) || '-00001', 'Numérotation chronologique FAC-AAAA-00001');
 select pg_temp.fails($$update public.invoice_items set unit_price_ht = 1 where invoice_id = (select id from t_inv)$$, 'avoir', 'Lignes d''une facture émise non modifiables');
 select pg_temp.fails($$update public.invoices set notes = 'x' where id = (select id from t_inv)$$, 'modification interdite', 'Facture émise non modifiable');
 select pg_temp.fails($$delete from public.invoices where id = (select id from t_inv)$$, 'suppression interdite', 'Facture émise non supprimable');
 update public.invoices set sent_at = now() where id = (select id from t_inv);
 select pg_temp.ok(true, 'Date d''envoi email enregistrable sur facture émise');
 create temp table t_av as select public.create_credit_note((select id from t_inv), 'Geste commercial') as id;
-select pg_temp.ok(public.issue_invoice((select id from t_av)) like 'AV-%', 'Avoir émis dans sa propre série');
+select pg_temp.ok(public.issue_invoice((select id from t_av)) like 'AGA-%', 'Avoir émis dans sa propre série');
 select pg_temp.ok((select total_ttc < 0 from public.invoices where id = (select id from t_av)), 'Avoir en montant négatif');
 
 -- ---------------------------------------------------------------------
@@ -223,7 +223,7 @@ select '41000000-0000-0000-0000-000000000002', id, 70, current_date from public.
 select pg_temp.ok((select total_ht = 7000 from public.quotes where id = (select id from t_q)), 'Changement de prix catalogue sans effet sur le devis existant');
 
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a5');
-select pg_temp.ok(public.mark_quote_sent((select id from t_q)) like 'DEV-%', 'Envoi du devis : numéro attribué');
+select pg_temp.ok(public.mark_quote_sent((select id from t_q)) like 'DGA-%', 'Envoi du devis : numéro attribué');
 select pg_temp.ok((select stage = 'devis_envoye' from public.leads where id = '51000000-0000-0000-0000-000000000001'), 'Pipeline : étape « devis envoyé »');
 select pg_temp.fails($$update public.quote_items set quantity = 120 where quote_id = (select id from t_q)$$, 'nouvelle version', 'Devis envoyé figé');
 select pg_temp.fails($$update public.quotes set total_ttc = 1 where id = (select id from t_q)$$, 'non modifiable', 'Totaux d''un devis envoyé figés');
@@ -807,6 +807,31 @@ select pg_temp.fails($$select public.channel_rate_nights((select ab from cx), cu
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
 select pg_temp.fails($$select public.channel_board()$$, 'Droit', 'Ménage : pas d''accès aux canaux');
 select pg_temp.fails($$select public.channel_nights((select bk from cx), current_date, current_date)$$, 'permission', 'Canaux : fonction interne non exposée');
+reset role;
+-- Modèles de devis
+create temp table tx as select (select id from public.establishments limit 1) as est;
+with t as (insert into public.quote_templates (establishment_id, name, activity, intro_text, deposit_pct, validity_days, photo_paths) select est, 'Test', 'seminaire', 'Bonjour', 40, 10, array['devis/a.jpg'] from tx returning id)
+insert into public.quote_template_items (template_id, section, label, nature, per_person, quantity, unit_price_ht, vat_rate, sort_order)
+select id, 'Location', 'Salle', 'location_espace'::public.revenue_nature, false, 1, 1000, 20, 1 from t union all select id, 'Restauration', 'Repas', 'restauration', true, 1, 35, 10, 2 from t;
+create temp table te as select (select id from public.quote_templates where name = 'Test') as tpl,
+  (select e.id from public.events e where status in ('demande','option','confirme') and not exists (select 1 from public.event_services s where s.event_id = e.id) limit 1) as ev;
+insert into public.events (establishment_id, event_type_id, contact_id, title, status, start_at, end_at)
+  select tx.est, (select id from public.event_types limit 1), (select id from public.contacts where anonymized_at is null limit 1), 'Dossier modèle', 'demande', now() + interval '500 days', now() + interval '501 days' from tx;
+update te set ev = (select id from public.events where title = 'Dossier modèle');
+grant select on te to authenticated;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+select pg_temp.fails($$select public.create_quote_from_template(ev, tpl) from te$$, 'participants', 'Modèles : nombre de participants exigé');
+create temp table tq as select public.create_quote_from_template(ev, tpl, 50) as id from te;
+select pg_temp.ok((select q.total_ht = 2750 and q.total_ttc = 3125 and q.deposit_pct = 40 and q.valid_until = current_date + 10 and q.photo_paths = array['devis/a.jpg'] and q.origin = 'pms' from public.quotes q join tq using (id)), 'Modèles : lignes par personne, totaux, acompte, validité et photos');
+select pg_temp.ok((select count(*) = 2 from public.event_services s join te on te.ev = s.event_id), 'Modèles : prestations du dossier remplies');
+select public.create_quote_from_template(ev, tpl, 60) from te;
+select pg_temp.ok((select count(*) = 2 from public.event_services s join te on te.ev = s.event_id), 'Modèles : prestations existantes conservées');
+select pg_temp.ok(public.mark_quote_sent(id) like 'DGA-%', 'Modèles : numéro propre au PMS') from tq;
+create temp table tr as select public.revise_quote(id) as id from tq;
+select pg_temp.ok((select photo_paths = array['devis/a.jpg'] from public.quotes join tr using (id)), 'Modèles : photos gardées dans la nouvelle version');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select pg_temp.ok((select count(*) = 0 from public.quote_templates), 'Modèles : invisibles pour le ménage');
+select pg_temp.fails($$select public.create_quote_from_template(ev, tpl, 5) from te$$, 'Droit', 'Modèles : création refusée au ménage');
 reset role;
 -- E-mails des devis
 create temp table ex as select q.id as q, q.establishment_id as est, q.contact_id as c from public.quotes q where q.contact_id is not null limit 1;
