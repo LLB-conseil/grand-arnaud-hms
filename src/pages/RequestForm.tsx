@@ -18,6 +18,7 @@ export default function RequestForm() {
   const pro = !!KINDS.find(([k]) => k === f.kind)?.[2]
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
   useEffect(() => { document.title = 'Votre demande – Château Grand Arnaud' }, [])
+  useEffect(() => { setErr(null) }, [f])
 
   async function send(e: { preventDefault: () => void }) {
     e.preventDefault()
