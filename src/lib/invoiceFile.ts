@@ -57,7 +57,7 @@ export function invoiceXml(d: InvoiceDoc): string {
   // Prix saisis TTC : la somme des lignes HT peut différer de la base de quelques centimes, on l'écrit au lieu de la cacher
   const gaps = inv.vat_breakdown.map((v) => ({ rate: Number(v.rate), v: r2(Number(v.base_ht) * k - r2(d.items.filter((i) => Number(i.vat_rate) === Number(v.rate)).reduce((t, i) => t + Number(i.line_ht), 0)) * k) })).filter((g) => g.v !== 0)
   const plus = r2(gaps.filter((g) => g.v > 0).reduce((t, g) => t + g.v, 0)), minus = r2(-gaps.filter((g) => g.v < 0).reduce((t, g) => t + g.v, 0))
-  const service = d.items.map((i) => i.service_date).filter(Boolean).sort().at(-1)
+  const service = d.items.map((i) => i.service_date).filter(Boolean).sort().slice(-1)[0]
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100" xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100">
 <rsm:ExchangedDocumentContext><ram:BusinessProcessSpecifiedDocumentContextParameter><ram:ID>${deducted ? 'S4' : 'S1'}</ram:ID></ram:BusinessProcessSpecifiedDocumentContextParameter><ram:GuidelineSpecifiedDocumentContextParameter><ram:ID>urn:cen.eu:en16931:2017</ram:ID></ram:GuidelineSpecifiedDocumentContextParameter></rsm:ExchangedDocumentContext>

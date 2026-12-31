@@ -6,7 +6,9 @@ import { isElectronic, type InvoiceDoc } from './invoiceFile'
 
 /** Prépare la facture émise telle qu'elle a été figée : rien n'est relu dans les fiches actuelles. */
 export async function invoiceDoc(id: string): Promise<InvoiceDoc> {
-  const inv = must(await supabase.from('invoices').select('*, establishments(name, phone, email), reservations(number, arrival_date, departure_date), events(reference, title, start_at)').eq('id', id).single())
+  const res = await supabase.from('invoices').select('*, establishments(name, phone, email), reservations(number, arrival_date, departure_date), events(reference, title, start_at)').eq('id', id).single()
+  if (res.error) throw res.error
+  const inv = res.data
   if (inv.status !== 'emise' || !inv.number || !inv.issue_date) throw new Error("La facture n'est pas encore émise.")
   const items = must(await supabase.from('invoice_items').select('*').eq('invoice_id', id).order('sort_order'))
   const refs = [...new Set([inv.kind === 'avoir' ? inv.credited_invoice_id : null, ...items.map((i) => i.source_invoice_id)].filter((x): x is string => !!x))]

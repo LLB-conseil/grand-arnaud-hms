@@ -1758,6 +1758,7 @@ export type Database = {
           timezone: string
           updated_at: string
           vat_number: string | null
+          vat_on_debits: boolean
           website: string | null
         }
         ComputedFields: never
@@ -1779,6 +1780,7 @@ export type Database = {
           timezone?: string
           updated_at?: string
           vat_number?: string | null
+          vat_on_debits?: boolean
           website?: string | null
         }
         Update: {
@@ -1799,6 +1801,7 @@ export type Database = {
           timezone?: string
           updated_at?: string
           vat_number?: string | null
+          vat_on_debits?: boolean
           website?: string | null
         }
         Relationships: []
@@ -8259,9 +8262,11 @@ export type Database = {
         Args: { p_arrival?: string; p_departure?: string; p_id: string }
         Returns: string
       }
+      ereporting: { Args: { p_from: string; p_to: string }; Returns: Json }
       event_margin: { Args: { p_event: string }; Returns: Json }
       export_contact_data: { Args: { p_contact: string }; Returns: Json }
       export_guest_data: { Args: { p_guest: string }; Returns: Json }
+      fr_vat: { Args: { p_siren: string }; Returns: string }
       generate_event_tasks: { Args: { p_event: string }; Returns: number }
       generate_function_sheet: { Args: { p_event: string }; Returns: number }
       generate_pricing_recommendations: {
@@ -8299,6 +8304,7 @@ export type Database = {
         Returns: Json
       }
       invoice_alive: { Args: { p_invoice: string }; Returns: boolean }
+      invoice_missing: { Args: { p_invoice: string }; Returns: string[] }
       issue_invoice: { Args: { p_invoice: string }; Returns: string }
       jsonb_redact: { Args: { j: Json; p_keys: string[] }; Returns: Json }
       kpi_period: {
@@ -8510,6 +8516,15 @@ export type Database = {
         Args: { p_channel: string; p_plan: string }
         Returns: undefined
       }
+      set_einvoice_status: {
+        Args: {
+          p_invoice: string
+          p_platform?: string
+          p_ref?: string
+          p_status: string
+        }
+        Returns: undefined
+      }
       set_room_status: {
         Args: {
           p_date?: string
@@ -8541,6 +8556,7 @@ export type Database = {
       sync_reservation_room: { Args: { p_rr_id: string }; Returns: undefined }
       sync_tourist_tax: { Args: { p_res: string }; Returns: undefined }
       take_otb_snapshot: { Args: { p_days?: number }; Returns: number }
+      valid_siret: { Args: { p: string }; Returns: boolean }
       validate_supplier_invoice: { Args: { p_id: string }; Returns: undefined }
     }
     Enums: {
