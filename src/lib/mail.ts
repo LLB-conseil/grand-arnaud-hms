@@ -16,7 +16,7 @@ export async function callSendQuote<T>(payload: Record<string, unknown>): Promis
 
 export interface MailFacts {
   number: string | null; title: string | null; total_ttc: number; valid_until: string | null; deposit_pct: number; sent_at: string | null
-  event: { title: string; start_at: string } | null; contact: string; signature: string[]
+  event: { title: string; start_at: string } | null; contact: string; signature: string[]; link: boolean
 }
 
 /** Texte proposé, toujours modifiable avant l'envoi. */
@@ -34,7 +34,7 @@ export function mailTemplate(kind: MailKind, f: MailFacts): { subject: string; b
   return {
     subject: `${ref} – Château Grand Arnaud`,
     body: [hello, `Merci de l'intérêt que vous portez au Château Grand Arnaud. Vous trouverez en pièce jointe notre devis ${what}, d'un montant de ${fmtEur(f.total_ttc)} TTC.`.replace(/ +,/g, ','),
-      `Pour confirmer, il vous suffit de nous retourner le devis daté et signé, avec la mention « Bon pour accord »${deposit ? `. Un acompte de ${fmtEur(deposit)} sera demandé à la signature` : ''}.${f.valid_until ? ` Cette proposition est valable jusqu'au ${fmtDate(f.valid_until)}.` : ''}`,
+      `${f.link ? 'Pour confirmer, vous pouvez l\'accepter en ligne avec le bouton ci-dessous, ou nous le retourner daté et signé' : 'Pour confirmer, il vous suffit de nous retourner le devis daté et signé'}, avec la mention « Bon pour accord »${deposit ? `. Un acompte de ${fmtEur(deposit)} sera demandé à la signature` : ''}.${f.valid_until ? ` Cette proposition est valable jusqu'au ${fmtDate(f.valid_until)}.` : ''}`,
       'Je reste à votre disposition pour toute question ou pour organiser une visite.', sign].join('\n\n'),
   }
 }

@@ -12,7 +12,7 @@ export const person = (c: any) => {
   return b ? `${a} & ${b}` : a
 }
 
-export async function quotePdf(lib: any, { est, q, items }: QuoteDoc, photos: { bytes: Uint8Array; png: boolean }[] = []): Promise<Uint8Array> {
+export async function quotePdf(lib: any, { est, q, items }: QuoteDoc, photos: { bytes: Uint8Array; png: boolean }[] = [], accepted?: { name: string; role?: string | null; at: string; ref?: string | null }): Promise<Uint8Array> {
   const { PDFDocument, StandardFonts, rgb } = lib
   const doc = await PDFDocument.create()
   const F = await doc.embedFont(StandardFonts.Helvetica), B = await doc.embedFont(StandardFonts.HelveticaBold), T = await doc.embedFont(StandardFonts.TimesRomanBold)
@@ -116,6 +116,11 @@ export async function quotePdf(lib: any, { est, q, items }: QuoteDoc, photos: { 
   for (const [x, t] of [[M, `Pour le ${est.name ?? 'Château Grand Arnaud'}`], [M + w2 + 16, 'Bon pour accord, date et signature du client']] as [number, string][]) {
     page.drawRectangle({ x, y: y - 74, width: w2, height: 78, borderColor: line, borderWidth: .9 })
     page.drawText(clean(t), { x: x + 8, y: y - 10, size: 8.5, font: F, color: navy })
+    if (accepted && x > M) {
+      const when = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'long', timeStyle: 'short' }).format(new Date(accepted.at))
+      const l = [['Accepté en ligne par', F], [`${accepted.name}${accepted.role ? `, ${accepted.role}` : ''}`, B], [`le ${when}`, F], [accepted.ref ? `Référence ${accepted.ref}` : '', F]] as [string, any][]
+      l.forEach(([s, font], k) => { const t = wrap(s, w2 - 16, font, k === 3 ? 7 : 9)[0]; page.drawText(t, { x: x + 8, y: y - 27 - k * 12.5, size: k === 3 ? 7 : 9, font, color: k === 3 ? grey : navy }) })
+    }
   }
   // Photos du château : une page à part, deux par rangée
   const imgs: any[] = []

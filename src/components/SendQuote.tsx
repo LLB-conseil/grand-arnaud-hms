@@ -4,7 +4,8 @@ import { supabase, type Tables } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { must, useData } from '../lib/useData'
 import { contactName, fmtDateTime } from '../lib/events'
-import { todayISO } from '../lib/format'
+import { fmtEur, todayISO } from '../lib/format'
+import { humanError } from '../lib/errors'
 import { callSendQuote, mailTemplate, type MailKind } from '../lib/mail'
 import { Badge, Button, ErrorBox, Field, Loading, Modal } from './ui'
 
@@ -14,6 +15,7 @@ type Sender = { adresse?: string; nom?: string }
 export default function SendQuote({ quote, kind, onClose, onSent }: { quote: Tables<'quotes'>; kind: MailKind; onClose: () => void; onSent: (message: string) => void }) {
   const { establishment } = useAuth()
   const [f, setF] = useState<{ to: string; cc: string; subject: string; body: string } | null>(null)
+  const [link, setLink] = useState(true)
   const [busy, setBusy] = useState<'' | 'pdf' | 'send'>('')
   const [err, setErr] = useState<string | null>(null)
   const d = useData(async () => {
@@ -25,14 +27,22 @@ export default function SendQuote({ quote, kind, onClose, onSent }: { quote: Tab
     return { contact: must(c), event: must(e), sender: ((s.data?.value ?? null) as Sender | null) }
   }, [quote.id])
 
-  useEffect(() => {
-    if (!d.data || f) return
-    const { contact, event, sender } = d.data
-    setF({ to: contact?.email ?? '', cc: '', ...mailTemplate(kind, {
+  const template = (withLink: boolean) => {
+    const { contact, event, sender } = d.data!
+    return mailTemplate(kind, {
       number: quote.number, title: quote.title, total_ttc: Number(quote.total_ttc), valid_until: quote.valid_until, deposit_pct: Number(quote.deposit_pct), sent_at: quote.sent_at,
-      event, contact: contact ? contactName(contact) : '', signature: [sender?.nom, establishment?.name, establishment?.phone].filter(Boolean) as string[],
-    }) })
-  }, [d.data, f, kind, quote, establishment])
+      event, contact: contact ? contactName(contact) : '', signature: [sender?.nom, establishment?.name, establishment?.phone].filter(Boolean) as string[], link: withLink,
+    })
+  }
+  useEffect(() => {
+    if (d.data && !f) setF({ to: d.data.contact?.email ?? '', cc: '', ...template(true) })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d.data, f])
+  function toggleLink(on: boolean) {
+    // Le texte proposé suit la case, sauf s'il a déjà été modifié à la main
+    if (f && f.body === template(link).body) setF({ ...f, body: template(on).body })
+    setLink(on)
+  }
 
   const warnings = [
     quote.valid_until && quote.valid_until < todayISO() && "La date de validité de ce devis est dépassée.",
@@ -54,7 +64,7 @@ export default function SendQuote({ quote, kind, onClose, onSent }: { quote: Tab
     if (!f) return
     setBusy('send'); setErr(null)
     try {
-      const r = await callSendQuote<{ number: string }>({ action: 'send', kind, quote_id: quote.id, ...f })
+      const r = await callSendQuote<{ number: string }>({ action: 'send', kind, quote_id: quote.id, with_link: link, ...f })
       onSent(`${kind === 'relance' ? 'Relance envoyée' : `Devis ${r.number} envoyé`} à ${f.to}.`)
     } catch (e) { setErr((e as Error).message); setBusy('') }
   }
@@ -75,10 +85,31 @@ export default function SendQuote({ quote, kind, onClose, onSent }: { quote: Tab
           </div>
           <Field label="Objet"><input className="input" maxLength={200} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} /></Field>
           <Field label="Message"><textarea className="input min-h-[280px] leading-relaxed" value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} /></Field>
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={link} onChange={(e) => toggleLink(e.target.checked)} /> Ajouter un bouton pour lire et accepter le devis en ligne</label>
         </div>
       )}
     </Modal>
   )
+}
+
+/** Acceptation en ligne : preuve, ou lien à copier pour l'envoyer soi-même. */
+export function OnlineAcceptance({ quote, canWrite, onError }: { quote: Tables<'quotes'>; canWrite: boolean; onError: (m: string | null) => void }) {
+  const [url, setUrl] = useState('')
+  const [copied, setCopied] = useState(false)
+  const d = useData<Tables<'quote_acceptances'> | null>(async () => (quote.signature_provider === 'en_ligne' ? must(await supabase.from('quote_acceptances').select('*').eq('quote_id', quote.id).maybeSingle()) as Tables<'quote_acceptances'> | null : null), [quote.id, quote.status])
+  useEffect(() => { setUrl(''); setCopied(false) }, [quote.id])
+  if (d.data) return <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900">Accepté en ligne par <strong>{d.data.signer_name}</strong>{d.data.signer_role ? `, ${d.data.signer_role}` : ''}, le {fmtDateTime(d.data.accepted_at)}, pour {fmtEur(d.data.total_ttc)} TTC.</p>
+  if (quote.status !== 'envoye' || quote.origin === 'labevent' || !canWrite) return null
+  async function create() {
+    onError(null)
+    const { data, error } = await supabase.rpc('create_quote_link', { p_quote: quote.id })
+    if (error) { onError(humanError(error)); return }
+    const u = `${window.location.origin}/votre-devis#${data}`; setUrl(u)
+    try { await navigator.clipboard.writeText(u); setCopied(true) } catch { setCopied(false) }
+  }
+  return url
+    ? <label className="block text-sm"><span className="label">{copied ? 'Lien copié : collez-le dans votre message au client' : 'Lien à copier et à envoyer au client'}</span><input className="input" readOnly value={url} onFocus={(e) => e.target.select()} /><span className="mt-1 block text-xs text-nuit/60">Ce lien permet d'accepter le devis. Ne l'envoyez qu'au client.</span></label>
+    : <Button variant="secondary" onClick={() => void create()}>Copier le lien d'acceptation en ligne</Button>
 }
 
 /** Historique des e-mails d'un devis. */

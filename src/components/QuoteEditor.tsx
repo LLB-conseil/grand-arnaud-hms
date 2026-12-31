@@ -7,7 +7,7 @@ import { humanError } from '../lib/errors'
 import { fmtDate, fmtEur, todayISO } from '../lib/format'
 import { QUOTE_STATUS, UNIT_LABEL } from '../lib/events'
 import { Badge, Button, ErrorBox, Field, Loading, Modal } from './ui'
-import SendQuote, { QuoteEmails } from './SendQuote'
+import SendQuote, { OnlineAcceptance, QuoteEmails } from './SendQuote'
 import type { MailKind } from '../lib/mail'
 
 type Quote = Tables<'quotes'>
@@ -214,6 +214,7 @@ export default function QuoteEditor({ quoteId, onClose, onChanged, onOpenQuote }
             <Field label="Conditions d'annulation"><textarea className="input min-h-[80px]" defaultValue={q.cancellation_terms ?? ''} onBlur={(e) => e.target.value !== (q.cancellation_terms ?? '') && saveHeader({ cancellation_terms: e.target.value || null })} /></Field>
             <Field label="Modalités de paiement"><textarea className="input min-h-[80px]" defaultValue={q.payment_terms ?? ''} onBlur={(e) => e.target.value !== (q.payment_terms ?? '') && saveHeader({ payment_terms: e.target.value || null })} /></Field>
           </fieldset>
+          <OnlineAcceptance quote={q} canWrite={canWrite} onError={setError} />
           <QuoteEmails quoteId={q.id} tick={mailTick} />
         </div>
       )}

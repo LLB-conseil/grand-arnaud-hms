@@ -833,6 +833,38 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
 select pg_temp.ok((select count(*) = 0 from public.quote_templates), 'Modèles : invisibles pour le ménage');
 select pg_temp.fails($$select public.create_quote_from_template(ev, tpl, 5) from te$$, 'Droit', 'Modèles : création refusée au ménage');
 reset role;
+-- Acceptation en ligne
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+insert into public.event_space_bookings (event_id, space_id, usage, slot, firm) select te.ev, (select id from public.event_spaces order by sort_order, id limit 1), 'evenement', tstzrange(now() + interval '500 days', now() + interval '501 days'), false from te;
+create temp table lk as select public.mark_quote_sent(id) as num, id as q, null::text as tok from tr;
+update lk set tok = public.create_quote_link(q);
+select pg_temp.ok((select length(tok) = 64 from lk), 'En ligne : lien créé');
+select pg_temp.fails($$select * from public.quote_links$$, 'permission', 'En ligne : jetons illisibles dans l''application');
+select pg_temp.fails($$select public.accept_quote_online('x', 'Test', null, null, null)$$, 'permission', 'En ligne : acceptation réservée au serveur');
+select pg_temp.fails($$select public.accept_quote_apply((select q from lk))$$, 'permission', 'En ligne : fonction interne non exposée');
+reset role;
+create function pg_temp.acc(t text, n text) returns text language sql as $$ select coalesce(r->>'reason', r->>'ok') from (select public.accept_quote_online(encode(sha256(convert_to(t, 'UTF8')), 'hex'), n, 'Directrice', '1.2.3.4', 'test') r) x $$;
+select pg_temp.ok(pg_temp.acc('faux', 'Client Test') = 'inconnu', 'En ligne : jeton inconnu refusé');
+select pg_temp.ok(pg_temp.acc(tok, ' a ') = 'nom', 'En ligne : nom obligatoire') from lk;
+-- la salle est prise entre-temps par un autre dossier ferme
+create temp table oth as select gen_random_uuid() as id;
+insert into public.events (id, establishment_id, event_type_id, contact_id, title, status, start_at, end_at) select oth.id, tx.est, (select id from public.event_types limit 1), (select id from public.contacts limit 1), 'Autre dossier', 'demande', now() + interval '500 days', now() + interval '501 days' from oth, tx;
+insert into public.event_space_bookings (event_id, space_id, usage, slot, firm) select oth.id, (select id from public.event_spaces order by sort_order, id limit 1), 'evenement', tstzrange(now() + interval '500 days', now() + interval '501 days'), true from oth;
+update public.event_space_bookings set firm = true where event_id = (select id from oth);
+select pg_temp.ok(pg_temp.acc(tok, 'Client Test') = 'conflit', 'En ligne : date prise entre-temps → rien n''est accepté') from lk;
+select pg_temp.ok((select q.status = 'envoye' and e.status = 'demande' and not exists (select 1 from public.quote_acceptances) from public.quotes q join lk on lk.q = q.id join public.events e on e.id = q.event_id), 'En ligne : devis et dossier inchangés après blocage');
+select pg_temp.ok(exists (select 1 from public.notifications where kind = 'devis_acceptation' and severity = 'urgent'), 'En ligne : équipe prévenue du blocage');
+delete from public.event_space_bookings where event_id = (select id from oth);
+select set_config('app.recompute', 'on', false);
+update public.quotes set valid_until = current_date - 1 where id = (select q from lk);
+select pg_temp.ok(pg_temp.acc(tok, 'Client Test') = 'expire', 'En ligne : devis expiré refusé') from lk;
+update public.quotes set valid_until = current_date + 5 where id = (select q from lk);
+select set_config('app.recompute', '', false);
+select pg_temp.ok(pg_temp.acc(tok, 'Client Test') = 'true', 'En ligne : devis accepté') from lk;
+select pg_temp.ok((select q.status = 'accepte' and q.signature_provider = 'en_ligne' and e.status = 'confirme' and a.signer_name = 'Client Test' and a.total_ttc = q.total_ttc
+  from public.quotes q join lk on lk.q = q.id join public.events e on e.id = q.event_id join public.quote_acceptances a on a.quote_id = q.id), 'En ligne : dossier confirmé et preuve gardée');
+select pg_temp.ok((select count(*) = 2 and sum(amount_ttc) = max(q.total_ttc) from public.payment_schedules s join lk on lk.q = s.quote_id join public.quotes q on q.id = lk.q), 'En ligne : échéancier acompte + solde');
+select pg_temp.ok(pg_temp.acc(tok, 'Client Test') = 'deja_accepte', 'En ligne : pas de double acceptation') from lk;
 -- E-mails des devis
 create temp table ex as select q.id as q, q.establishment_id as est, q.contact_id as c from public.quotes q where q.contact_id is not null limit 1;
 grant select on ex to authenticated;

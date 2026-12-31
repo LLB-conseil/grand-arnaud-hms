@@ -8,6 +8,7 @@ import { Layout } from './components/Layout'
 import { NAV, canSee, type NavItem } from './lib/nav'
 import { Loading } from './components/ui'
 import Login from './pages/Login'
+import ClientQuote from './pages/ClientQuote'
 import Dashboard from './pages/Dashboard'
 import Planning from './pages/Planning'
 import Reservations from './pages/Reservations'
@@ -98,9 +99,11 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
       <BrowserRouter>
-        <AuthProvider>
-          <AppRoutes />
-        </AuthProvider>
+        <Routes>
+          {/* Page du client : hors connexion, et sans charger le reste du logiciel */}
+          <Route path="/votre-devis" element={<ClientQuote />} />
+          <Route path="*" element={<AuthProvider><AppRoutes /></AuthProvider>} />
+        </Routes>
       </BrowserRouter>
     </ErrorBoundary>
   </StrictMode>,

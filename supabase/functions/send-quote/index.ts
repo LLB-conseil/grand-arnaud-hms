@@ -84,6 +84,9 @@ Deno.serve(async (req) => {
     if (!text || text.length > 10000) throw new HttpError(400, 'Le message est obligatoire (10 000 caractères au plus).')
     if (kind === 'relance' ? d.q.status !== 'envoye' : !['brouillon', 'envoye'].includes(d.q.status)) throw new HttpError(409, 'Ce devis ne peut plus être envoyé (accepté, refusé ou remplacé).')
 
+    const site = body.with_link === true ? await admin.from('settings').select('value').eq('key', 'adresse_du_site').eq('establishment_id', d.q.establishment_id).maybeSingle() : null
+    const base = String((site?.data?.value as { url?: string } | null)?.url ?? '').replace(/\/+$/, '')
+    if (body.with_link === true && !/^https:\/\/[\w.-]+$/.test(base)) throw new HttpError(503, "L'adresse du site n'est pas réglée : retirez le lien d'acceptation. Rien n'a été envoyé.")
     const { data: s } = await admin.from('settings').select('value').eq('key', 'email_expediteur').eq('establishment_id', d.q.establishment_id).maybeSingle()
     const sender = String((s?.value as { adresse?: string } | null)?.adresse ?? '')
     if (!isMail(sender)) throw new HttpError(503, "L'adresse d'expédition n'est pas réglée. Rien n'a été envoyé.")
@@ -104,7 +107,13 @@ Deno.serve(async (req) => {
         d = await load()
       }
       const pdf = encodeBase64(await quotePdf(PDFLib, d, photos))
-      const html = `<div style="font-family:Calibri,Arial,sans-serif;font-size:15px;color:#1B2A41">${text.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')}</div>`
+      let button = ''
+      if (base) {
+        const l = await me.rpc('create_quote_link', { p_quote: id })
+        if (l.error) throw new HttpError(500, "Le lien d'acceptation n'a pas pu être créé. L'e-mail n'est pas parti.")
+        button = `<p style="margin:24px 0"><a href="${base}/votre-devis#${l.data}" style="background:#1B2A41;color:#ffffff;padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:bold">Consulter et accepter le devis en ligne</a></p>`
+      }
+      const html = `<div style="font-family:Calibri,Arial,sans-serif;font-size:15px;color:#1B2A41">${text.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')}${button}</div>`
       const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(sender)}/sendMail`, {
         method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({

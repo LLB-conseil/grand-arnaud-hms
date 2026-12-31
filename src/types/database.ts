@@ -4746,6 +4746,12 @@ export type Database = {
           },
         ]
       }
+      quote_acceptances: {
+        Row: { quote_id: string; signer_name: string; signer_role: string | null; accepted_at: string; ip: string | null; user_agent: string | null; total_ttc: number; pdf_sha256: string | null }
+        Insert: { quote_id?: string; signer_name?: string; signer_role?: string | null; accepted_at?: string; ip?: string | null; user_agent?: string | null; total_ttc?: number; pdf_sha256?: string | null }
+        Update: { quote_id?: string; signer_name?: string; signer_role?: string | null; accepted_at?: string; ip?: string | null; user_agent?: string | null; total_ttc?: number; pdf_sha256?: string | null }
+        Relationships: []
+      }
       quote_items: {
         Row: {
           description: string | null
@@ -7699,6 +7705,7 @@ export type Database = {
       confirm_channel_rates: { Args: { p_channel: string; p_from: string; p_room_type: string; p_to: string }; Returns: number }
       rate_board: { Args: { p_from: string; p_room_type: string; p_to: string }; Returns: Json }
       set_channel_rate_plan: { Args: { p_channel: string; p_plan: string }; Returns: undefined }
+      create_quote_link: { Args: { p_quote: string }; Returns: string }
       create_quote_from_template: { Args: { p_event: string; p_template: string; p_guests?: number }; Returns: string }
       save_quote_template: { Args: { p: Json }; Returns: string }
       record_invoice_send: {
