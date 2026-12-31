@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { supabase, type Enums, type Tables, type Views } from '../lib/supabase'
+import { supabase, type Enums, type Tables } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { humanError } from '../lib/errors'
 import { addDays, diffDays, fmtDate, fmtEur, todayISO } from '../lib/format'
 import { RESERVATION_STATUS, STAY_PURPOSE } from '../lib/labels'
-import { guestName, roomLabel, useRefData } from '../lib/refdata'
-import { Badge, Button, ErrorBox, Field, Loading, Modal } from './ui'
+import { byDate, guestName, roomLabel, stayAmount, useRefData } from '../lib/refdata'
+import { Button, ErrorBox, Field, Loading, Modal } from './ui'
+import RoomMoves, { type Segment } from './RoomMoves'
+import StayAccount from './StayAccount'
 
 export interface ReservationPreset { roomId?: string; arrival?: string; departure?: string; groupId?: string; occupant?: string }
 
@@ -40,7 +42,8 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
   const [adults, setAdults] = useState(2)
   const [children, setChildren] = useState(0)
   const [roomId, setRoomId] = useState('')
-  const [rrId, setRrId] = useState<string | null>(null)
+  const [segments, setSegments] = useState<Segment[]>([])
+  const [accountKey, setAccountKey] = useState(0)
   const [channelId, setChannelId] = useState('')
   const [ratePlanId, setRatePlanId] = useState('')
   const [rate, setRate] = useState('')
@@ -57,56 +60,52 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
   // Client
   const [guestId, setGuestId] = useState<string | null>(null)
   const [version, setVersion] = useState<string | null>(null)
-  const [invoices, setInvoices] = useState<{ id: string; number: string | null; kind: string; status: string; total_ttc: number }[]>([])
   const [twins, setTwins] = useState<GuestLite[]>([])
   const [guestLabel, setGuestLabel] = useState('')
   const [newGuest, setNewGuest] = useState({ ...emptyGuest })
   const [search, setSearch] = useState('')
   const [results, setResults] = useState<GuestLite[]>([])
 
-  // Disponibilités et paiements
+  // Disponibilités
   const [busyRooms, setBusyRooms] = useState<Map<string, string>>(new Map())
-  const [balance, setBalance] = useState<Views<'v_reservation_balance'> | null>(null)
-  const [payments, setPayments] = useState<(Tables<'payments'> & { payment_methods: { name: string } | null })[]>([])
-  const [pay, setPay] = useState({ method: '', amount: '', reference: '' })
-  const [charges, setCharges] = useState<{ id: string; label: string; nature: string; quantity: number; unit_price_ttc: number; vat_rate: number; invoiced_in: string | null }[]>([])
-  const [extra, setExtra] = useState({ label: '', nature: 'restauration', quantity: '1', price: '', vat: '10' })
 
   const nights = Math.max(0, diffDays(arrival, departure))
   const total = nights * (Number(rate) || 0)
   const isNew = !reservationId
+  // Client présent ou déjà plusieurs chambres : on passe par le changement de chambre, l'historique est gardé
+  const [planMove, setPlanMove] = useState(false)
+  const canPlanMove = canWrite && !isNew && ['option', 'confirmee'].includes(originalStatus ?? '') && !!segments[0]?.room_id && segments[0].room_id === roomId && nights > 1
+  const moves = !isNew && !!originalStatus && !!segments[0]?.room_id && (segments.length > 1 || originalStatus === 'en_sejour' || planMove)
 
   // Chargement / réinitialisation
   useEffect(() => {
     if (!open) return
-    setError(null); setCancelReason(''); setSearch(''); setResults([])
+    setError(null); setPlanMove(false); setCancelReason(''); setSearch(''); setResults([])
     if (!reservationId) {
       setNumber(null); setStatus('confirmee'); setOriginalStatus(null)
       const a = preset?.arrival ?? todayISO()
       setArrival(a); setDeparture(preset?.departure ?? addDays(a, 1))
-      setAdults(2); setChildren(0); setRoomId(preset?.roomId ?? ''); setRrId(null)
+      setAdults(2); setChildren(0); setRoomId(preset?.roomId ?? ''); setSegments([])
       setRatePlanId(''); setRate(''); setDeposit('0'); setPurpose('loisir'); setRequests(''); setCancelPolicy('')
       setEta(''); setEtd(''); setExternalRef(''); setOptionUntil('')
       setGuestId(null); setGuestLabel(''); setNewGuest({ ...emptyGuest }); setVersion(null)
-      setBalance(null); setPayments([])
       return
     }
     setLoading(true)
     ;(async () => {
       const { data: r, error: e } = await supabase.from('reservations')
-        .select('*, guests(id, first_name, last_name, email, phone), reservation_rooms(id, room_id, nightly_rate_ttc, created_at)')
+        .select('*, guests(id, first_name, last_name, email, phone), reservation_rooms(id, room_id, arrival_date, departure_date, nightly_rate_ttc, moved_at, move_reason)')
         .eq('id', reservationId).single()
       if (e || !r) { setError(humanError(e)); setLoading(false); return }
-      const rr = [...(r.reservation_rooms ?? [])].sort((x, y) => x.created_at.localeCompare(y.created_at))[0]
+      const segs = byDate(r.reservation_rooms), rr = segs[0]
       setNumber(r.number); setStatus(r.status); setOriginalStatus(r.status); setVersion(r.updated_at)
       setArrival(r.arrival_date); setDeparture(r.departure_date); setAdults(r.adults); setChildren(r.children)
-      setRoomId(rr?.room_id ?? ''); setRrId(rr?.id ?? null); setRate(rr ? String(rr.nightly_rate_ttc) : '')
+      setRoomId(rr?.room_id ?? ''); setSegments(segs); setRate(rr ? String(rr.nightly_rate_ttc) : '')
       setChannelId(r.channel_id); setRatePlanId(r.rate_plan_id ?? ''); setDeposit(String(r.deposit_required))
       setPurpose(r.stay_purpose ?? ''); setRequests(r.special_requests ?? ''); setCancelPolicy(r.cancellation_policy ?? '')
       setEta(r.eta?.slice(0, 5) ?? ''); setEtd(r.etd?.slice(0, 5) ?? ''); setExternalRef(r.external_ref ?? '')
       setOptionUntil(r.option_expires_at ? r.option_expires_at.slice(0, 16) : '')
       setGuestId(r.guest_id); setGuestLabel(r.guests ? `${guestName(r.guests)}${r.guests.email ? ` · ${r.guests.email}` : ''}` : '')
-      await loadMoney(reservationId)
       setLoading(false)
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -128,12 +127,12 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
         .overlaps('period', `[${arrival},${departure})`)
       const m = new Map<string, string>()
       for (const a of data ?? []) {
-        if (rrId && a.reservation_room_id === rrId) continue
+        if (segments.some((x) => x.id === a.reservation_room_id)) continue
         m.set(a.room_id, a.kind === 'hors_service' ? 'hors service' : 'occupée')
       }
       setBusyRooms(m)
     })()
-  }, [open, arrival, departure, nights, rrId])
+  }, [open, arrival, departure, nights, segments])
 
   // Doublons : un client saisi comme nouveau existe peut-être déjà
   useEffect(() => {
@@ -163,17 +162,14 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
     return () => clearTimeout(t)
   }, [open, search, guestId])
 
-  async function loadMoney(id: string) {
-    const [b, p] = await Promise.all([
-      supabase.from('v_reservation_balance').select('*').eq('reservation_id', id).maybeSingle(),
-      supabase.from('payments').select('*, payment_methods(name)').eq('reservation_id', id).order('received_on'),
-    ])
-    const ch = await supabase.from('reservation_charges').select('id, label, nature, quantity, unit_price_ttc, vat_rate, invoiced_in').eq('reservation_id', id).order('created_at')
-    setCharges((ch.data ?? []) as typeof charges)
-    const inv = await supabase.from('invoices').select('id, number, kind, status, total_ttc').eq('reservation_id', id).order('created_at')
-    setInvoices(inv.data ?? [])
-    setBalance(b.data ?? null)
-    setPayments((p.data ?? []) as typeof payments)
+  // Après un changement de chambre : les autres champs en cours de saisie ne sont pas touchés
+  async function reloadRooms() {
+    if (!reservationId) return
+    const { data } = await supabase.from('reservations').select('updated_at, reservation_rooms(id, room_id, arrival_date, departure_date, nightly_rate_ttc, moved_at, move_reason)').eq('id', reservationId).single()
+    if (!data) return
+    const segs = byDate(data.reservation_rooms)
+    setVersion(data.updated_at); setSegments(segs); setRoomId(segs[0]?.room_id ?? ''); setRate(segs[0] ? String(segs[0].nightly_rate_ttc) : '')
+    setAccountKey((k) => k + 1)
   }
 
   const room = useMemo(() => ref.data?.rooms.find((r) => r.id === roomId), [ref.data, roomId])
@@ -239,50 +235,6 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
     const { data, error: e } = await supabase.rpc('duplicate_reservation', { p_id: reservationId })
     setBusy(false)
     if (e) setError(humanError(e)); else onSaved(data as string)
-  }
-
-  async function addPayment() {
-    if (!reservationId || !establishment) return
-    const amount = Number(pay.amount.replace(',', '.'))
-    if (!pay.method || !amount) { setError('Choisissez un mode de règlement et un montant.'); return }
-    setBusy(true)
-    const { error: e } = await supabase.from('payments').insert({
-      establishment_id: establishment.id, method_id: pay.method, amount, reservation_id: reservationId,
-      reference: pay.reference || null,
-    })
-    setBusy(false)
-    if (e) { setError(humanError(e)); return }
-    setPay({ method: '', amount: '', reference: '' })
-    await loadMoney(reservationId)
-  }
-
-  // Extras (dîner, boissons…) : repris sur la facture du séjour
-  async function addExtra() {
-    if (!reservationId) return
-    const quantity = Number(extra.quantity.replace(',', '.')), price = Number(extra.price.replace(',', '.'))
-    if (!extra.label.trim() || !(quantity > 0) || !(price > 0)) { setError("Indiquez le libellé, la quantité et le prix TTC de l'extra."); return }
-    setBusy(true); setError(null)
-    const { error: e } = await supabase.from('reservation_charges').insert({ reservation_id: reservationId, label: extra.label.trim(),
-      nature: extra.nature as never, quantity, unit_price_ttc: price, vat_rate: Number(extra.vat) })
-    setBusy(false)
-    if (e) { setError(humanError(e)); return }
-    setExtra({ ...extra, label: '', quantity: '1', price: '' })
-    await loadMoney(reservationId)
-  }
-  async function removeExtra(id: string) {
-    if (!reservationId || !confirm('Supprimer cet extra ?')) return
-    const { error: e } = await supabase.from('reservation_charges').delete().eq('id', id)
-    if (e) setError(humanError(e)); else await loadMoney(reservationId)
-  }
-
-  // Facture du séjour : brouillon créé ici, vérifié puis émis dans « Devis et factures »
-  async function makeInvoice() {
-    if (!reservationId) return
-    setBusy(true); setError(null)
-    const { error: e } = await supabase.rpc('create_invoice_from_reservation', { p_res: reservationId })
-    setBusy(false)
-    if (e) { setError(humanError(e)); return }
-    await loadMoney(reservationId)
   }
 
   const today = todayISO()
@@ -373,7 +325,10 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
               <p className="mt-1 text-xs text-amber-700">Attention : {adults + children} personnes pour une capacité de {room.max_capacity}.</p>
             )}
 
-            <div className="mt-3">
+            {moves && reservationId ? (
+              <RoomMoves key={segments.map((x) => x.id + x.room_id).join()} reservationId={reservationId} status={originalStatus!} segments={segments} rooms={ref.data?.rooms ?? []}
+                people={adults + children} canWrite={canWrite} onChanged={reloadRooms} />
+            ) : <div className="mt-3">
               <span className="label">Chambre</span>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {ref.data?.rooms.map((r) => {
@@ -392,7 +347,10 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
               </div>
               {!roomId && <p className="mt-1 text-xs text-nuit/50">Sans chambre attribuée, la réservation n'occupe aucune chambre du planning.</p>}
               {room?.bathroom_type === 'partagee' && <p className="mt-1 text-xs text-amber-700">Salle de bain partagée : {room.bathroom_notes}</p>}
-            </div>
+              {canPlanMove && (
+                <button type="button" className="mt-2 text-sm underline hover:text-or-dark" onClick={() => setPlanMove(true)}>Prévoir un changement de chambre pendant le séjour</button>
+              )}
+            </div>}
           </section>
 
           {/* Conditions */}
@@ -419,7 +377,9 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
                 {ref.data?.ratePlans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </Field>
-            <Field label="Prix par nuit TTC (€)" hint={nights > 0 && rate ? `Hébergement : ${fmtEur(total)}` : undefined}>
+ {segments.length > 1 ? (
+              <div><span className="label">Hébergement TTC</span><p className="py-2 text-sm">{fmtEur(stayAmount(segments))}<span className="block text-xs text-nuit/50">Prix de chaque chambre ci-dessus</span></p></div>
+            ) : <Field label="Prix par nuit TTC (€)" hint={nights > 0 && rate ? `Hébergement : ${fmtEur(total)}` : undefined}>
               <input className="input" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value.replace(',', '.'))} />
               {grid && (
                 <div className="mt-1 space-y-0.5 text-xs">
@@ -430,7 +390,7 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
                   {grid.warnings.map((w) => <div key={w} className="text-amber-800">⚠ {w}</div>)}
                 </div>
               )}
-            </Field>
+            </Field>}
             <Field label="Acompte demandé (€)">
               <input className="input" inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value.replace(',', '.'))} />
             </Field>
@@ -451,92 +411,8 @@ export default function ReservationForm({ open, reservationId, preset, onClose, 
         </fieldset>
       )}
 
-      {/* Règlements */}
-      {!isNew && !loading && can('billing.read') && (
-        <section className="mt-6 border-t border-beige-200 pt-4">
-          <h3 className="mb-2 text-lg font-semibold">Règlements</h3>
-          {balance && (
-            <div className="mb-3 grid grid-cols-3 gap-2 text-sm">
-              <div className="rounded-md bg-white p-2"><div className="label">Total séjour</div>{fmtEur(balance.total_ttc)}</div>
-              <div className="rounded-md bg-white p-2"><div className="label">Encaissé</div>{fmtEur(balance.paid)}</div>
-              <div className="rounded-md bg-white p-2"><div className="label">Solde</div>
-                <span className={Number(balance.balance) > 0 ? 'text-amber-700' : 'text-emerald-700'}>{fmtEur(balance.balance)}</span>
-                {Number(balance.deposit_missing) > 0 && <Badge className="ml-2 bg-amber-100 text-amber-800">acompte manquant {fmtEur(balance.deposit_missing)}</Badge>}
-              </div>
-            </div>
-          )}
-          <ul className="mb-3 divide-y divide-beige-200 text-sm">
-            {payments.map((p) => (
-              <li key={p.id} className="flex justify-between py-1.5">
-                <span>{fmtDate(p.received_on)} · {p.payment_methods?.name}{p.reference ? ` · ${p.reference}` : ''}</span>
-                <span className={p.amount < 0 ? 'text-rose-700' : ''}>{fmtEur(p.amount)}</span>
-              </li>
-            ))}
-            {payments.length === 0 && <li className="py-1.5 text-nuit/50">Aucun règlement enregistré.</li>}
-          </ul>
-          {can('billing.write') && (
-            <div className="grid gap-2 sm:grid-cols-4">
-              <select className="input" value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })}>
-                <option value="">Mode de règlement…</option>
-                {ref.data?.paymentMethods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-              </select>
-              <input className="input" placeholder="Montant (€)" inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} />
-              <input className="input" placeholder="Référence (n° chèque…)" value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} />
-              <Button variant="secondary" onClick={() => void addPayment()} busy={busy}>Ajouter</Button>
-            </div>
-          )}
-          <div className="mt-4 rounded-md bg-white p-3 text-sm">
-            <div className="mb-2 font-medium">Extras et taxe de séjour</div>
-            {charges.length === 0 ? <p className="text-nuit/50">Aucun extra.</p> : (
-              <ul className="divide-y divide-beige-200">
-                {charges.map((c) => (
-                  <li key={c.id} className="flex items-center justify-between gap-2 py-1.5">
-                    <span>{c.label}{c.nature !== 'taxe_sejour' && Number(c.quantity) !== 1 ? ` × ${Number(c.quantity)}` : ''}{c.invoiced_in && <span className="text-xs text-nuit/50"> · facturé</span>}</span>
-                    <span className="flex items-center gap-2">{fmtEur(Math.round(Number(c.quantity) * Number(c.unit_price_ttc) * 100) / 100)}
-                      {can('billing.write') && !c.invoiced_in && c.nature !== 'taxe_sejour' && <button type="button" className="text-xs text-rose-700 underline" onClick={() => void removeExtra(c.id)}>retirer</button>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {can('billing.write') && (
-              <div className="mt-2 grid gap-2 sm:grid-cols-6">
-                <input className="input sm:col-span-2" placeholder="Extra (dîner, champagne…)" value={extra.label} onChange={(e) => setExtra({ ...extra, label: e.target.value })} />
-                <select className="input" value={extra.nature} onChange={(e) => setExtra({ ...extra, nature: e.target.value, vat: e.target.value === 'boissons' ? '20' : '10' })}>
-                  <option value="restauration">Repas</option><option value="petit_dejeuner">Petit-déjeuner</option><option value="boissons">Boissons</option>
-                  <option value="activite">Activité</option><option value="prestation">Prestation</option><option value="frais">Frais</option>
-                </select>
-                <input className="input" placeholder="Qté" inputMode="decimal" value={extra.quantity} onChange={(e) => setExtra({ ...extra, quantity: e.target.value })} />
-                <input className="input" placeholder="PU TTC (€)" inputMode="decimal" value={extra.price} onChange={(e) => setExtra({ ...extra, price: e.target.value })} />
-                <div className="flex gap-2">
-                  <select className="input" title="TVA" value={extra.vat} onChange={(e) => setExtra({ ...extra, vat: e.target.value })}>
-                    <option value="10">10 %</option><option value="20">20 %</option><option value="5.5">5,5 %</option><option value="0">0 %</option>
-                  </select>
-                  <Button variant="secondary" busy={busy} onClick={() => void addExtra()}>+</Button>
-                </div>
-              </div>
-            )}
-          </div>
-          <div className="mt-4 rounded-md bg-white p-3 text-sm">
-            <div className="mb-2 flex items-center justify-between"><span className="font-medium">Factures</span>
-              {can('billing.write') && invoices.filter((i) => i.kind === 'facture').length <= invoices.filter((i) => i.kind === 'avoir').length && (
-                <Button variant="secondary" busy={busy} onClick={() => void makeInvoice()}>Créer la facture du séjour</Button>
-              )}
-            </div>
-            {invoices.length === 0 ? <p className="text-nuit/50">Aucune facture pour ce séjour.</p> : (
-              <ul className="divide-y divide-beige-200">
-                {invoices.map((i) => (
-                  <li key={i.id} className="flex items-center justify-between py-1.5">
-                    <span>{i.kind === 'avoir' ? 'Avoir' : 'Facture'} {i.number ?? '(brouillon)'} · {fmtEur(i.total_ttc)}</span>
-                    <a className="text-xs text-or-dark underline" href={`/imprimer/facture/${i.id}`} target="_blank" rel="noreferrer">Voir / imprimer</a>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {invoices.some((i) => i.status === 'brouillon') && <p className="mt-1 text-xs text-nuit/55">Un brouillon se vérifie puis s'émet dans « Devis et factures » (numéro définitif).</p>}
-          </div>
-          <p className="mt-2 text-xs text-nuit/50">Carte bancaire : seule la référence de transaction du prestataire est enregistrée, jamais le numéro de carte.</p>
-        </section>
+      {!isNew && reservationId && !loading && !ref.loading && can('billing.read') && (
+        <StayAccount key={`${reservationId}-${accountKey}`} reservationId={reservationId} client={guestLabel.split(' · ')[0]} methods={ref.data?.paymentMethods ?? []} />
       )}
     </Modal>
   )

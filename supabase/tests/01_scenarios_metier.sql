@@ -808,6 +808,74 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
 select pg_temp.fails($$select public.channel_board()$$, 'Droit', 'Ménage : pas d''accès aux canaux');
 select pg_temp.fails($$select public.channel_nights((select bk from cx), current_date, current_date)$$, 'permission', 'Canaux : fonction interne non exposée');
 reset role;
+-- Notes multiples, transferts et changement de chambre
+reset role;
+insert into public.rooms (establishment_id, room_type_id, number, name, sort_order) select r.establishment_id, r.room_type_id, 'T' || g, 'Test ' || g, 900 + g from (select * from public.rooms where active limit 1) r, generate_series(1, 4) g;
+insert into public.room_status (room_id) select id from public.rooms r where number like 'T_' and not exists (select 1 from public.room_status s where s.room_id = r.id);
+create temp table rm as select row_number() over (order by sort_order, id) n, id from public.rooms where active and sellable and number like 'T_'
+  and not exists (select 1 from public.room_allocations a where a.room_id = rooms.id and a.period && daterange(current_date, current_date + 12));
+grant select on rm to authenticated;
+select pg_temp.ok((select count(*) >= 4 from rm), 'Séjour : chambres libres pour le test');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+create function pg_temp.resa(nom text, ch bigint, nuits int, prix numeric, st text) returns uuid language sql as $$ select public.save_reservation(jsonb_build_object('establishment_id', (select id from public.establishments limit 1), 'guest', jsonb_build_object('last_name', nom), 'channel_id', (select id from public.reservation_channels where code = 'direct' limit 1),
+  'status', st, 'arrival_date', current_date, 'departure_date', current_date + nuits, 'adults', 1, 'children', 0, 'room_type_id', (select room_type_id from public.rooms where id = (select id from rm where n = ch)), 'room_id', (select id from rm where n = ch), 'nightly_rate_ttc', prix)) $$;
+create temp table sj as select pg_temp.resa('Alpha', 1, 4, 170, 'en_sejour') as a, pg_temp.resa('Beta', 2, 4, 150, 'confirmee') as b;
+delete from public.reservation_charges where reservation_id in (select a from sj union select b from sj);
+insert into public.reservation_charges (reservation_id, label, nature, quantity, unit_price_ttc, vat_rate) select a, 'Dîner', 'restauration'::public.revenue_nature, 1, 91, 10 from sj union all select a, 'Champagne', 'boissons'::public.revenue_nature, 1, 60, 20 from sj;
+create temp table fo as select public.save_folio(a, null, 'Société', '{"kind":"societe","name":"Payeur SA"}') as soc from sj;
+select pg_temp.ok((select count(*) = 1 from public.reservation_folios f join public.companies c on c.id = f.company_id where c.name = 'Payeur SA' and f.position = 2), 'Notes : note au nom d''une société');
+-- trois nuits sur la société, dont deux qui ne se suivent pas
+select public.move_account_lines(a, (select jsonb_agg(jsonb_build_object('t', 'nuit', 'id', n.reservation_room_id, 'date', n.stay_date)) from public.reservation_room_nights n join public.reservation_rooms rr on rr.id = n.reservation_room_id where rr.reservation_id = a and n.stay_date in (current_date, current_date + 1, current_date + 3)), soc) from sj, fo;
+select public.split_charge((select id from public.reservation_charges where label = 'Dîner' and reservation_id = a), 2) from sj;
+select pg_temp.ok((select count(*) = 2 and sum(round(quantity * unit_price_ttc, 2)) = 91 from public.reservation_charges, sj where reservation_id = a and label like 'Dîner (part%'), 'Notes : extra partagé sans perdre un centime');
+select public.move_account_lines(a, (select jsonb_build_array(jsonb_build_object('t', 'extra', 'id', id)) from public.reservation_charges where reservation_id = a and label = 'Champagne'), null, b) from sj;
+select pg_temp.ok((select reservation_id = b and transferred_from = a from public.reservation_charges, sj where label = 'Champagne'), 'Notes : extra transféré à un autre séjour');
+select pg_temp.fails($$select public.move_account_lines(a, '[{"t":"nuit","id":"00000000-0000-0000-0000-000000000000","date":"2027-01-01"}]', null, b) from sj$$, 'Seuls les extras', 'Notes : les nuits ne changent pas de séjour');
+create temp table fi as select public.create_invoice_from_reservation(a, soc) as i from sj, fo;
+select pg_temp.ok((select i.total_ttc = 510 and i.company_id is not null and i.guest_id is null and (select count(*) = 2 from public.invoice_items x where x.invoice_id = i.id) from public.invoices i join fi on fi.i = i.id), 'Notes : facture société, nuits séparées bien décrites');
+select pg_temp.fails($$select public.create_invoice_from_reservation(a, soc) from sj, fo$$, 'Rien à facturer', 'Notes : pas de double facturation');
+select pg_temp.fails($$select public.move_account_lines(a, (select jsonb_agg(jsonb_build_object('t', 'nuit', 'id', n.reservation_room_id, 'date', n.stay_date)) from public.reservation_room_nights n where invoiced_in is not null and stay_date = current_date), null) from sj$$, 'déjà facturée', 'Notes : une nuit facturée ne bouge plus');
+select pg_temp.fails($$select public.delete_folio(soc) from fo$$, 'pas vide', 'Notes : note non vide conservée');
+create temp table fp as select public.create_invoice_from_reservation(a) as i from sj;
+select pg_temp.ok((select i.total_ttc = 170 + 91 and i.guest_id is not null and i.company_id is null from public.invoices i join fp on fp.i = i.id), 'Notes : la note principale prend le reste');
+select public.issue_invoice(i) from fi; select public.issue_invoice(i) from fp;
+insert into public.payments (establishment_id, method_id, amount, reservation_id, folio_id) select (select id from public.establishments limit 1), (select id from public.payment_methods where active limit 1), 510, a, soc from sj, fo;
+select pg_temp.ok((select v.payment_status = 'payee' from public.v_invoice_status v join fi on fi.i = v.invoice_id) and (select v.paid = 0 from public.v_invoice_status v join fp on fp.i = v.invoice_id), 'Notes : le règlement de la société ne paie que sa facture');
+-- avoir : tout redevient facturable
+create temp table av as select public.create_credit_note(i, 'Erreur') as i from fp; select public.issue_invoice(i) from av;
+select pg_temp.ok((select count(*) = 0 from public.reservation_charges, sj where reservation_id = a and invoiced_in is not null), 'Avoir : extras et nuits redeviennent facturables');
+create temp table br as select public.create_invoice_from_reservation(a) as i from sj;
+select pg_temp.ok((select i.total_ttc = 261 from public.invoices i join br on br.i = i.id), 'Avoir : nouvelle facture complète');
+select public.discard_draft_invoice(i) from br;
+select pg_temp.ok((select not exists (select 1 from public.invoices i join br on br.i = i.id)) and (select count(*) = 1 from public.reservation_room_nights n join public.reservation_rooms rr on rr.id = n.reservation_room_id, sj where rr.reservation_id = a and n.invoiced_in is null), 'Brouillon annulé : lignes libérées');
+-- changement de chambre immédiat, avec des nuits déjà facturées
+select pg_temp.fails($$select public.change_room(a, current_date + 1, (select id from rm where n = 2)) from sj$$, 'Conflit', 'Chambre : occupée → refus');
+select pg_temp.ok((select count(*) = 1 from public.reservation_rooms, sj where reservation_id = a), 'Chambre : rien ne change après un refus');
+select pg_temp.fails($$select public.change_room(a, current_date + 1, (select id from rm where n = 3), 200) from sj$$, 'déjà facturées', 'Chambre : prix figé si nuits facturées');
+create temp table mv as select public.change_room(a, current_date + 2, (select id from rm where n = 3), null, 'Climatisation') as r from sj;
+select pg_temp.ok((select count(*) = 2 and min(departure_date) = current_date + 2 and max(departure_date) = current_date + 4 from public.reservation_rooms, sj where reservation_id = a)
+  and (select count(*) = 4 and sum(rate_ttc) = 680 and count(*) filter (where invoiced_in is not null) = 3 and count(*) filter (where folio_id is not null) = 3 from public.reservation_room_nights n join public.reservation_rooms rr on rr.id = n.reservation_room_id, sj where rr.reservation_id = a), 'Chambre : changement prévu, prix, notes et factures conservés');
+select pg_temp.ok((select s.occupied from public.room_status s join rm on rm.id = s.room_id where n = 1) and not (select s.occupied from public.room_status s join rm on rm.id = s.room_id where n = 3), 'Chambre : rien ne bouge avant le jour prévu');
+select pg_temp.fails($$select public.confirm_room_move((r->>'id')::uuid) from mv$$, 'prévu le', 'Chambre : pas de confirmation anticipée');
+select pg_temp.fails($$select public.save_reservation(jsonb_build_object('id', a, 'establishment_id', (select id from public.establishments limit 1), 'guest_id', (select guest_id from public.reservations where id = a), 'channel_id', (select id from public.reservation_channels where code = 'direct' limit 1), 'status', 'en_sejour', 'arrival_date', current_date, 'departure_date', current_date + 2, 'adults', 1, 'room_type_id', (select room_type_id from public.rooms limit 1))) from sj$$, 'annulez-le', 'Chambre : raccourcir le séjour exige d''annuler le changement');
+select public.save_reservation(jsonb_build_object('id', a, 'establishment_id', (select id from public.establishments limit 1), 'guest_id', (select guest_id from public.reservations where id = a), 'channel_id', (select id from public.reservation_channels where code = 'direct' limit 1), 'status', 'en_sejour', 'arrival_date', current_date, 'departure_date', current_date + 5, 'adults', 1, 'nightly_rate_ttc', 0, 'room_type_id', (select room_type_id from public.rooms limit 1), 'room_id', (select id from rm where n = 1))) from sj;
+select pg_temp.ok((select count(*) = 5 and sum(rate_ttc) = 850 from public.reservation_room_nights n join public.reservation_rooms rr on rr.id = n.reservation_room_id, sj where rr.reservation_id = a) and (select count(distinct room_id) = 2 from public.reservation_rooms, sj where reservation_id = a), 'Chambre : prolonger garde les deux chambres et les prix');
+create temp table du as select public.duplicate_reservation(a) as i from sj;
+select pg_temp.ok((select count(*) = 1 and min(departure_date - arrival_date) = 5 from public.reservation_rooms where reservation_id = (select i from du)), 'Chambre : une copie ne reprend pas le changement de chambre');
+select public.cancel_room_move((r->>'id')::uuid) from mv;
+select pg_temp.ok((select count(*) = 1 and max(departure_date) = current_date + 5 from public.reservation_rooms, sj where reservation_id = a) and (select count(*) = 5 and count(*) filter (where invoiced_in is not null) = 3 from public.reservation_room_nights n join public.reservation_rooms rr on rr.id = n.reservation_room_id, sj where rr.reservation_id = a), 'Chambre : changement annulé, tout revient en place');
+-- client en séjour : changement tout de suite, le ménage est prévenu
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+create temp table mw as select public.change_room(a, current_date, (select id from rm where n = 4)) as r from sj;
+select pg_temp.ok((select (r->>'now')::boolean from mw) and (select s.occupied from public.room_status s join rm on rm.id = s.room_id where n = 4) and not (select s.occupied from public.room_status s join rm on rm.id = s.room_id where n = 1)
+  and exists (select 1 from public.housekeeping_tasks h join rm on rm.id = h.room_id where n = 1 and h.task_date = current_date and h.kind = 'depart'), 'Chambre : changement immédiat, ménage demandé');
+update public.reservations set status = 'terminee' where id = (select a from sj);
+select pg_temp.ok(not (select s.occupied from public.room_status s join rm on rm.id = s.room_id where n = 4), 'Chambre : départ de la bonne chambre');
+select pg_temp.ok(jsonb_array_length(public.reservation_account(a)->'lines') = 7 and jsonb_array_length(public.reservation_account(a)->'folios') = 1, 'Compte du séjour : lecture complète') from sj;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select pg_temp.fails($$select public.reservation_account(a) from sj$$, 'Droit', 'Compte du séjour : ménage sans accès');
+select pg_temp.fails($$select public.change_room(b, current_date, (select id from rm where n = 3)) from sj$$, 'Droit', 'Chambre : ménage sans accès');
+reset role;
 -- Formulaire du site
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
 select pg_temp.fails($$select public.submit_lead('{}'::jsonb, 'x')$$, 'permission', 'Formulaire : réservé au serveur');

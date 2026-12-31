@@ -5,7 +5,7 @@ import { useAuth } from '../lib/auth'
 import { must, useData } from '../lib/useData'
 import { addDays, fmtDate, fmtEur, todayISO } from '../lib/format'
 import { RESERVATION_STATUS } from '../lib/labels'
-import { guestName, roomLabel } from '../lib/refdata'
+import { guestName, stayAmount, stayRooms } from '../lib/refdata'
 import { Badge, Button, Empty, ErrorBox, Loading, PageHeader } from '../components/ui'
 import ReservationForm from '../components/ReservationForm'
 
@@ -22,7 +22,7 @@ export default function Reservations() {
 
   const list = useData(async () => {
     let query = supabase.from('reservations')
-      .select('id, number, status, arrival_date, departure_date, nights, adults, children, external_ref, created_at, guests!inner(first_name, last_name, email, phone), reservation_channels(name), reservation_rooms(nightly_rate_ttc, rooms(name, number))')
+      .select('id, number, status, arrival_date, departure_date, nights, adults, children, external_ref, created_at, guests!inner(first_name, last_name, email, phone), reservation_channels(name), reservation_rooms(arrival_date, departure_date, nightly_rate_ttc, rooms(name, number))')
       .limit(300)
     if (scope === 'a_venir') query = query.gte('arrival_date', today).order('arrival_date')
     if (scope === 'en_cours') query = query.lte('arrival_date', today).gt('departure_date', today).order('arrival_date')
@@ -73,17 +73,16 @@ export default function Reservations() {
             </thead>
             <tbody className="divide-y divide-beige-200">
               {list.data?.map((r) => {
-                const rr = r.reservation_rooms?.[0]
                 return (
                   <tr key={r.id} className="cursor-pointer hover:bg-casse" onClick={() => setForm({ open: true, id: r.id })}>
                     <td className="px-3 py-2 font-mono text-xs">{r.number}</td>
                     <td className="px-3 py-2">{guestName(r.guests)}</td>
-                    <td className="px-3 py-2">{rr?.rooms ? roomLabel(rr.rooms) : <span className="text-nuit/40">non attribuée</span>}</td>
+                    <td className="px-3 py-2">{stayRooms(r.reservation_rooms) || <span className="text-nuit/40">non attribuée</span>}</td>
                     <td className="px-3 py-2">{fmtDate(r.arrival_date)}</td>
                     <td className="px-3 py-2">{fmtDate(r.departure_date)}</td>
                     <td className="px-3 py-2 text-right">{r.nights}</td>
                     <td className="px-3 py-2">{r.reservation_channels?.name}</td>
-                    <td className="px-3 py-2 text-right">{fmtEur((r.reservation_rooms ?? []).reduce((s, x) => s + Number(x.nightly_rate_ttc), 0) * (r.nights ?? 0))}</td>
+                    <td className="px-3 py-2 text-right">{fmtEur(stayAmount(r.reservation_rooms))}</td>
                     <td className="px-3 py-2"><Badge className={RESERVATION_STATUS[r.status].badge}>{RESERVATION_STATUS[r.status].label}</Badge></td>
                   </tr>
                 )

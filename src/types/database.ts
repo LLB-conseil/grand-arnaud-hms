@@ -870,6 +870,61 @@ export type Database = {
           },
         ]
       }
+      channel_rate_status: {
+        Row: {
+          channel_id: string
+          closed: boolean
+          closed_to_arrival: boolean
+          closed_to_departure: boolean
+          confirmed_at: string
+          confirmed_by: string | null
+          min_stay: number
+          price_ttc: number
+          room_type_id: string
+          stay_date: string
+        }
+        ComputedFields: never
+        Insert: {
+          channel_id: string
+          closed?: boolean
+          closed_to_arrival?: boolean
+          closed_to_departure?: boolean
+          confirmed_at?: string
+          confirmed_by?: string | null
+          min_stay?: number
+          price_ttc: number
+          room_type_id: string
+          stay_date: string
+        }
+        Update: {
+          channel_id?: string
+          closed?: boolean
+          closed_to_arrival?: boolean
+          closed_to_departure?: boolean
+          confirmed_at?: string
+          confirmed_by?: string | null
+          min_stay?: number
+          price_ttc?: number
+          room_type_id?: string
+          stay_date?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "channel_rate_status_channel_id_fkey"
+            columns: ["channel_id"]
+            isOneToOne: false
+            referencedRelation: "reservation_channels"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "channel_rate_status_room_type_id_fkey"
+            columns: ["room_type_id"]
+            isOneToOne: false
+            referencedRelation: "room_types"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       channel_sync_logs: {
         Row: {
           cancelled_count: number | null
@@ -1507,11 +1562,108 @@ export type Database = {
         ]
       }
       email_messages: {
-        Row: { id: string; establishment_id: string; kind: string; quote_id: string | null; contact_id: string | null; sender: string; recipients: string[]; cc: string[]; subject: string; body: string; status: string; error: string | null; sent_by: string | null; created_at: string; finished_at: string | null }
-        Insert: { id?: string; establishment_id?: string; kind?: string; quote_id?: string | null; contact_id?: string | null; sender?: string; recipients?: string[]; cc?: string[]; subject?: string; body?: string; status?: string; error?: string | null; sent_by?: string | null; created_at?: string; finished_at?: string | null }
-        Update: { id?: string; establishment_id?: string; kind?: string; quote_id?: string | null; contact_id?: string | null; sender?: string; recipients?: string[]; cc?: string[]; subject?: string; body?: string; status?: string; error?: string | null; sent_by?: string | null; created_at?: string; finished_at?: string | null }
+        Row: {
+          body: string
+          cc: string[]
+          contact_id: string | null
+          created_at: string
+          error: string | null
+          establishment_id: string
+          finished_at: string | null
+          id: string
+          kind: string
+          quote_id: string | null
+          recipients: string[]
+          sender: string
+          sent_by: string | null
+          status: string
+          subject: string
+        }
+        ComputedFields: never
+        Insert: {
+          body: string
+          cc?: string[]
+          contact_id?: string | null
+          created_at?: string
+          error?: string | null
+          establishment_id: string
+          finished_at?: string | null
+          id?: string
+          kind: string
+          quote_id?: string | null
+          recipients: string[]
+          sender: string
+          sent_by?: string | null
+          status?: string
+          subject: string
+        }
+        Update: {
+          body?: string
+          cc?: string[]
+          contact_id?: string | null
+          created_at?: string
+          error?: string | null
+          establishment_id?: string
+          finished_at?: string | null
+          id?: string
+          kind?: string
+          quote_id?: string | null
+          recipients?: string[]
+          sender?: string
+          sent_by?: string | null
+          status?: string
+          subject?: string
+        }
         Relationships: [
-          { foreignKeyName: "email_messages_quote_id_fkey"; columns: ["quote_id"]; isOneToOne: false; referencedRelation: "quotes"; referencedColumns: ["id"] },
+          {
+            foreignKeyName: "email_messages_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "email_messages_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "establishments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "email_messages_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpi_daily"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "email_messages_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_operating_account"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "email_messages_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_revenue_calendar"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "email_messages_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: false
+            referencedRelation: "quotes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "email_messages_sent_by_fkey"
+            columns: ["sent_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
         ]
       }
       equipment: {
@@ -3266,6 +3418,7 @@ export type Database = {
           einvoice_status: string | null
           establishment_id: string
           event_id: string | null
+          folio_id: string | null
           guest_id: string | null
           id: string
           issue_date: string | null
@@ -3302,6 +3455,7 @@ export type Database = {
           einvoice_status?: string | null
           establishment_id: string
           event_id?: string | null
+          folio_id?: string | null
           guest_id?: string | null
           id?: string
           issue_date?: string | null
@@ -3337,6 +3491,7 @@ export type Database = {
           einvoice_status?: string | null
           establishment_id?: string
           event_id?: string | null
+          folio_id?: string | null
           guest_id?: string | null
           id?: string
           issue_date?: string | null
@@ -3444,6 +3599,13 @@ export type Database = {
             referencedColumns: ["event_id"]
           },
           {
+            foreignKeyName: "invoices_folio_id_fkey"
+            columns: ["folio_id"]
+            isOneToOne: false
+            referencedRelation: "reservation_folios"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "invoices_guest_id_fkey"
             columns: ["guest_id"]
             isOneToOne: false
@@ -3493,6 +3655,25 @@ export type Database = {
             referencedColumns: ["reservation_id"]
           },
         ]
+      }
+      lead_submissions: {
+        Row: {
+          created_at: string
+          id: number
+          ip_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: never
+          ip_hash: string
+        }
+        Update: {
+          created_at?: string
+          id?: never
+          ip_hash?: string
+        }
+        Relationships: []
       }
       leads: {
         Row: {
@@ -4199,6 +4380,7 @@ export type Database = {
           created_by: string | null
           establishment_id: string
           event_id: string | null
+          folio_id: string | null
           id: string
           invoice_id: string | null
           method_id: string
@@ -4220,6 +4402,7 @@ export type Database = {
           created_by?: string | null
           establishment_id: string
           event_id?: string | null
+          folio_id?: string | null
           id?: string
           invoice_id?: string | null
           method_id: string
@@ -4240,6 +4423,7 @@ export type Database = {
           created_by?: string | null
           establishment_id?: string
           event_id?: string | null
+          folio_id?: string | null
           id?: string
           invoice_id?: string | null
           method_id?: string
@@ -4303,6 +4487,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "v_event_balance"
             referencedColumns: ["event_id"]
+          },
+          {
+            foreignKeyName: "payments_folio_id_fkey"
+            columns: ["folio_id"]
+            isOneToOne: false
+            referencedRelation: "reservation_folios"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "payments_invoice_id_fkey"
@@ -4747,10 +4938,46 @@ export type Database = {
         ]
       }
       quote_acceptances: {
-        Row: { quote_id: string; signer_name: string; signer_role: string | null; accepted_at: string; ip: string | null; user_agent: string | null; total_ttc: number; pdf_sha256: string | null }
-        Insert: { quote_id?: string; signer_name?: string; signer_role?: string | null; accepted_at?: string; ip?: string | null; user_agent?: string | null; total_ttc?: number; pdf_sha256?: string | null }
-        Update: { quote_id?: string; signer_name?: string; signer_role?: string | null; accepted_at?: string; ip?: string | null; user_agent?: string | null; total_ttc?: number; pdf_sha256?: string | null }
-        Relationships: []
+        Row: {
+          accepted_at: string
+          ip: string | null
+          pdf_sha256: string | null
+          quote_id: string
+          signer_name: string
+          signer_role: string | null
+          total_ttc: number
+          user_agent: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          accepted_at?: string
+          ip?: string | null
+          pdf_sha256?: string | null
+          quote_id: string
+          signer_name: string
+          signer_role?: string | null
+          total_ttc: number
+          user_agent?: string | null
+        }
+        Update: {
+          accepted_at?: string
+          ip?: string | null
+          pdf_sha256?: string | null
+          quote_id?: string
+          signer_name?: string
+          signer_role?: string | null
+          total_ttc?: number
+          user_agent?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quote_acceptances_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: true
+            referencedRelation: "quotes"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       quote_items: {
         Row: {
@@ -4822,22 +5049,176 @@ export type Database = {
           },
         ]
       }
+      quote_links: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          quote_id: string
+          revoked_at: string | null
+          token_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          quote_id: string
+          revoked_at?: string | null
+          token_hash: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          quote_id?: string
+          revoked_at?: string | null
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quote_links_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: false
+            referencedRelation: "quotes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       quote_template_items: {
-        Row: { id: string; template_id: string; section: string | null; label: string; description: string | null; nature: Database["public"]["Enums"]["revenue_nature"]; per_person: boolean; quantity: number; unit: string | null; unit_price_ht: number; vat_rate: number; sort_order: number }
-        Insert: { id?: string; template_id?: string; section?: string | null; label?: string; description?: string | null; nature?: Database["public"]["Enums"]["revenue_nature"]; per_person?: boolean; quantity?: number; unit?: string | null; unit_price_ht?: number; vat_rate?: number; sort_order?: number }
-        Update: { id?: string; template_id?: string; section?: string | null; label?: string; description?: string | null; nature?: Database["public"]["Enums"]["revenue_nature"]; per_person?: boolean; quantity?: number; unit?: string | null; unit_price_ht?: number; vat_rate?: number; sort_order?: number }
-        Relationships: [{ foreignKeyName: "quote_template_items_template_id_fkey"; columns: ["template_id"]; isOneToOne: false; referencedRelation: "quote_templates"; referencedColumns: ["id"] }]
+        Row: {
+          description: string | null
+          id: string
+          label: string
+          nature: Database["public"]["Enums"]["revenue_nature"]
+          per_person: boolean
+          quantity: number
+          section: string | null
+          sort_order: number
+          template_id: string
+          unit: string | null
+          unit_price_ht: number
+          vat_rate: number
+        }
+        ComputedFields: never
+        Insert: {
+          description?: string | null
+          id?: string
+          label: string
+          nature?: Database["public"]["Enums"]["revenue_nature"]
+          per_person?: boolean
+          quantity?: number
+          section?: string | null
+          sort_order?: number
+          template_id: string
+          unit?: string | null
+          unit_price_ht: number
+          vat_rate: number
+        }
+        Update: {
+          description?: string | null
+          id?: string
+          label?: string
+          nature?: Database["public"]["Enums"]["revenue_nature"]
+          per_person?: boolean
+          quantity?: number
+          section?: string | null
+          sort_order?: number
+          template_id?: string
+          unit?: string | null
+          unit_price_ht?: number
+          vat_rate?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quote_template_items_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "quote_templates"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       quote_templates: {
-        Row: { id: string; establishment_id: string; name: string; activity: Database["public"]["Enums"]["revenue_activity"]; intro_text: string | null; commercial_terms: string | null; cancellation_terms: string | null; payment_terms: string | null; deposit_pct: number; validity_days: number; photo_paths: string[]; active: boolean; sort_order: number; updated_at: string }
-        Insert: { id?: string; establishment_id?: string; name?: string; activity?: Database["public"]["Enums"]["revenue_activity"]; intro_text?: string | null; commercial_terms?: string | null; cancellation_terms?: string | null; payment_terms?: string | null; deposit_pct?: number; validity_days?: number; photo_paths?: string[]; active?: boolean; sort_order?: number; updated_at?: string }
-        Update: { id?: string; establishment_id?: string; name?: string; activity?: Database["public"]["Enums"]["revenue_activity"]; intro_text?: string | null; commercial_terms?: string | null; cancellation_terms?: string | null; payment_terms?: string | null; deposit_pct?: number; validity_days?: number; photo_paths?: string[]; active?: boolean; sort_order?: number; updated_at?: string }
-        Relationships: []
+        Row: {
+          active: boolean
+          activity: Database["public"]["Enums"]["revenue_activity"]
+          cancellation_terms: string | null
+          commercial_terms: string | null
+          deposit_pct: number
+          establishment_id: string
+          id: string
+          intro_text: string | null
+          name: string
+          payment_terms: string | null
+          photo_paths: string[]
+          sort_order: number
+          updated_at: string
+          validity_days: number
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          activity: Database["public"]["Enums"]["revenue_activity"]
+          cancellation_terms?: string | null
+          commercial_terms?: string | null
+          deposit_pct?: number
+          establishment_id: string
+          id?: string
+          intro_text?: string | null
+          name: string
+          payment_terms?: string | null
+          photo_paths?: string[]
+          sort_order?: number
+          updated_at?: string
+          validity_days?: number
+        }
+        Update: {
+          active?: boolean
+          activity?: Database["public"]["Enums"]["revenue_activity"]
+          cancellation_terms?: string | null
+          commercial_terms?: string | null
+          deposit_pct?: number
+          establishment_id?: string
+          id?: string
+          intro_text?: string | null
+          name?: string
+          payment_terms?: string | null
+          photo_paths?: string[]
+          sort_order?: number
+          updated_at?: string
+          validity_days?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quote_templates_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "establishments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "quote_templates_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpi_daily"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "quote_templates_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_operating_account"
+            referencedColumns: ["establishment_id"]
+          },
+          {
+            foreignKeyName: "quote_templates_establishment_id_fkey"
+            columns: ["establishment_id"]
+            isOneToOne: false
+            referencedRelation: "v_revenue_calendar"
+            referencedColumns: ["establishment_id"]
+          },
+        ]
       }
       quotes: {
         Row: {
-          origin: string
-          photo_paths: string[]
           accepted_at: string | null
           activity: Database["public"]["Enums"]["revenue_activity"]
           cancellation_terms: string | null
@@ -4856,9 +5237,11 @@ export type Database = {
           intro_text: string | null
           lead_id: string | null
           number: string | null
+          origin: string
           parent_quote_id: string | null
           payment_terms: string | null
           pdf_path: string | null
+          photo_paths: string[]
           price_list_code: string
           sent_at: string | null
           signature_provider: string | null
@@ -4874,8 +5257,6 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          origin?: string
-          photo_paths?: string[]
           accepted_at?: string | null
           activity: Database["public"]["Enums"]["revenue_activity"]
           cancellation_terms?: string | null
@@ -4894,9 +5275,11 @@ export type Database = {
           intro_text?: string | null
           lead_id?: string | null
           number?: string | null
+          origin?: string
           parent_quote_id?: string | null
           payment_terms?: string | null
           pdf_path?: string | null
+          photo_paths?: string[]
           price_list_code?: string
           sent_at?: string | null
           signature_provider?: string | null
@@ -4911,8 +5294,6 @@ export type Database = {
           version?: number
         }
         Update: {
-          origin?: string
-          photo_paths?: string[]
           accepted_at?: string | null
           activity?: Database["public"]["Enums"]["revenue_activity"]
           cancellation_terms?: string | null
@@ -4931,9 +5312,11 @@ export type Database = {
           intro_text?: string | null
           lead_id?: string | null
           number?: string | null
+          origin?: string
           parent_quote_id?: string | null
           payment_terms?: string | null
           pdf_path?: string | null
+          photo_paths?: string[]
           price_list_code?: string
           sent_at?: string | null
           signature_provider?: string | null
@@ -5139,6 +5522,7 @@ export type Database = {
           id: string
           is_ota: boolean
           name: string
+          rate_plan_id: string | null
           units_for_sale: number | null
           whole_property: boolean
         }
@@ -5152,6 +5536,7 @@ export type Database = {
           id?: string
           is_ota?: boolean
           name: string
+          rate_plan_id?: string | null
           units_for_sale?: number | null
           whole_property?: boolean
         }
@@ -5164,6 +5549,7 @@ export type Database = {
           id?: string
           is_ota?: boolean
           name?: string
+          rate_plan_id?: string | null
           units_for_sale?: number | null
           whole_property?: boolean
         }
@@ -5196,6 +5582,13 @@ export type Database = {
             referencedRelation: "v_revenue_calendar"
             referencedColumns: ["establishment_id"]
           },
+          {
+            foreignKeyName: "reservation_channels_rate_plan_id_fkey"
+            columns: ["rate_plan_id"]
+            isOneToOne: false
+            referencedRelation: "rate_plans"
+            referencedColumns: ["id"]
+          },
         ]
       }
       reservation_charges: {
@@ -5203,6 +5596,7 @@ export type Database = {
           charge_date: string
           created_at: string
           created_by: string | null
+          folio_id: string | null
           id: string
           invoiced_in: string | null
           item_id: string | null
@@ -5210,6 +5604,7 @@ export type Database = {
           nature: Database["public"]["Enums"]["revenue_nature"]
           quantity: number
           reservation_id: string
+          transferred_from: string | null
           unit_price_ttc: number
           vat_rate: number
         }
@@ -5218,6 +5613,7 @@ export type Database = {
           charge_date?: string
           created_at?: string
           created_by?: string | null
+          folio_id?: string | null
           id?: string
           invoiced_in?: string | null
           item_id?: string | null
@@ -5225,6 +5621,7 @@ export type Database = {
           nature: Database["public"]["Enums"]["revenue_nature"]
           quantity?: number
           reservation_id: string
+          transferred_from?: string | null
           unit_price_ttc: number
           vat_rate: number
         }
@@ -5232,6 +5629,7 @@ export type Database = {
           charge_date?: string
           created_at?: string
           created_by?: string | null
+          folio_id?: string | null
           id?: string
           invoiced_in?: string | null
           item_id?: string | null
@@ -5239,6 +5637,7 @@ export type Database = {
           nature?: Database["public"]["Enums"]["revenue_nature"]
           quantity?: number
           reservation_id?: string
+          transferred_from?: string | null
           unit_price_ttc?: number
           vat_rate?: number
         }
@@ -5263,6 +5662,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "v_invoice_status"
             referencedColumns: ["invoice_id"]
+          },
+          {
+            foreignKeyName: "reservation_charges_folio_id_fkey"
+            columns: ["folio_id"]
+            isOneToOne: false
+            referencedRelation: "reservation_folios"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "reservation_charges_item_id_fkey"
@@ -5292,10 +5698,107 @@ export type Database = {
             referencedRelation: "v_rooming_list"
             referencedColumns: ["reservation_id"]
           },
+          {
+            foreignKeyName: "reservation_charges_transferred_from_fkey"
+            columns: ["transferred_from"]
+            isOneToOne: false
+            referencedRelation: "reservations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reservation_charges_transferred_from_fkey"
+            columns: ["transferred_from"]
+            isOneToOne: false
+            referencedRelation: "v_reservation_balance"
+            referencedColumns: ["reservation_id"]
+          },
+          {
+            foreignKeyName: "reservation_charges_transferred_from_fkey"
+            columns: ["transferred_from"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["reservation_id"]
+          },
+        ]
+      }
+      reservation_folios: {
+        Row: {
+          company_id: string | null
+          created_at: string
+          guest_id: string | null
+          id: string
+          name: string
+          position: number
+          reservation_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          company_id?: string | null
+          created_at?: string
+          guest_id?: string | null
+          id?: string
+          name: string
+          position: number
+          reservation_id: string
+        }
+        Update: {
+          company_id?: string | null
+          created_at?: string
+          guest_id?: string | null
+          id?: string
+          name?: string
+          position?: number
+          reservation_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reservation_folios_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reservation_folios_guest_id_fkey"
+            columns: ["guest_id"]
+            isOneToOne: false
+            referencedRelation: "guests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reservation_folios_guest_id_fkey"
+            columns: ["guest_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["guest_id"]
+          },
+          {
+            foreignKeyName: "reservation_folios_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "reservations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reservation_folios_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "v_reservation_balance"
+            referencedColumns: ["reservation_id"]
+          },
+          {
+            foreignKeyName: "reservation_folios_reservation_id_fkey"
+            columns: ["reservation_id"]
+            isOneToOne: false
+            referencedRelation: "v_rooming_list"
+            referencedColumns: ["reservation_id"]
+          },
         ]
       }
       reservation_room_nights: {
         Row: {
+          folio_id: string | null
+          invoiced_in: string | null
           rate_ht: number | null
           rate_ttc: number
           reservation_room_id: string
@@ -5304,6 +5807,8 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          folio_id?: string | null
+          invoiced_in?: string | null
           rate_ht?: never
           rate_ttc: number
           reservation_room_id: string
@@ -5311,6 +5816,8 @@ export type Database = {
           vat_rate: number
         }
         Update: {
+          folio_id?: string | null
+          invoiced_in?: string | null
           rate_ht?: never
           rate_ttc?: number
           reservation_room_id?: string
@@ -5318,6 +5825,34 @@ export type Database = {
           vat_rate?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "reservation_room_nights_folio_id_fkey"
+            columns: ["folio_id"]
+            isOneToOne: false
+            referencedRelation: "reservation_folios"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reservation_room_nights_invoiced_in_fkey"
+            columns: ["invoiced_in"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reservation_room_nights_invoiced_in_fkey"
+            columns: ["invoiced_in"]
+            isOneToOne: false
+            referencedRelation: "v_invoice_balance"
+            referencedColumns: ["invoice_id"]
+          },
+          {
+            foreignKeyName: "reservation_room_nights_invoiced_in_fkey"
+            columns: ["invoiced_in"]
+            isOneToOne: false
+            referencedRelation: "v_invoice_status"
+            referencedColumns: ["invoice_id"]
+          },
           {
             foreignKeyName: "reservation_room_nights_reservation_room_id_fkey"
             columns: ["reservation_room_id"]
@@ -5342,6 +5877,8 @@ export type Database = {
           created_at: string
           departure_date: string
           id: string
+          move_reason: string | null
+          moved_at: string | null
           nightly_rate_ttc: number
           occupant_name: string | null
           reservation_id: string
@@ -5357,6 +5894,8 @@ export type Database = {
           created_at?: string
           departure_date: string
           id?: string
+          move_reason?: string | null
+          moved_at?: string | null
           nightly_rate_ttc?: number
           occupant_name?: string | null
           reservation_id: string
@@ -5371,6 +5910,8 @@ export type Database = {
           created_at?: string
           departure_date?: string
           id?: string
+          move_reason?: string | null
+          moved_at?: string | null
           nightly_rate_ttc?: number
           occupant_name?: string | null
           reservation_id?: string
@@ -7435,6 +7976,24 @@ export type Database = {
         }
         Returns: undefined
       }
+      accept_quote_apply: {
+        Args: {
+          p_quote: string
+          p_signature_provider?: string
+          p_signature_ref?: string
+        }
+        Returns: undefined
+      }
+      accept_quote_online: {
+        Args: {
+          p_ip: string
+          p_name: string
+          p_role: string
+          p_token_hash: string
+          p_user_agent: string
+        }
+        Returns: Json
+      }
       activity_margins: {
         Args: { p_est?: string; p_year: number }
         Returns: {
@@ -7452,6 +8011,10 @@ export type Database = {
       anonymize_expired: { Args: Record<PropertyKey, never>; Returns: number }
       anonymize_guest: {
         Args: { p_guest: string; p_reason: string }
+        Returns: undefined
+      }
+      apply_room_move: {
+        Args: { p_new: string; p_old: string; p_res: string }
         Returns: undefined
       }
       apply_season_grid: {
@@ -7478,9 +8041,20 @@ export type Database = {
       bootstrap_admin: { Args: { p_email: string }; Returns: undefined }
       budget_axis: { Args: { p_code: string }; Returns: string }
       build_function_sheet: { Args: { p_event: string }; Returns: Json }
+      cancel_room_move: { Args: { p_rr: string }; Returns: undefined }
       catalog_price: {
         Args: { p_date: string; p_item: string; p_price_list_code: string }
         Returns: number
+      }
+      change_room: {
+        Args: {
+          p_from: string
+          p_rate?: number
+          p_reason?: string
+          p_res: string
+          p_room: string
+        }
+        Returns: Json
       }
       channel_board: { Args: Record<PropertyKey, never>; Returns: Json }
       channel_nights: {
@@ -7491,6 +8065,20 @@ export type Database = {
           desired: number
           reason: string
           stay_date: string
+        }[]
+      }
+      channel_rate_nights: {
+        Args: { p_channel: string; p_from: string; p_to: string }
+        Returns: {
+          closed: boolean
+          cta: boolean
+          ctd: boolean
+          min_stay: number
+          price: number
+          room_type_id: string
+          site_price: number
+          stay_date: string
+          todo: boolean
         }[]
       }
       close_day: {
@@ -7519,6 +8107,16 @@ export type Database = {
         Args: { p_channel: string; p_from: string; p_to: string }
         Returns: undefined
       }
+      confirm_channel_rates: {
+        Args: {
+          p_channel: string
+          p_from: string
+          p_room_type: string
+          p_to: string
+        }
+        Returns: number
+      }
+      confirm_room_move: { Args: { p_rr: string }; Returns: undefined }
       create_credit_note: {
         Args: { p_invoice: string; p_reason: string }
         Returns: string
@@ -7526,12 +8124,42 @@ export type Database = {
       create_deposit_invoice: { Args: { p_schedule: string }; Returns: string }
       create_final_event_invoice: { Args: { p_event: string }; Returns: string }
       create_invoice_from_reservation: {
-        Args: { p_res: string }
+        Args: { p_folio?: string; p_res: string }
         Returns: string
       }
       create_quote_from_event: {
         Args: { p_event: string; p_price_list?: string }
         Returns: string
+      }
+      create_quote_from_template: {
+        Args: { p_event: string; p_guests?: number; p_template: string }
+        Returns: string
+      }
+      create_quote_link: { Args: { p_quote: string }; Returns: string }
+      current_segments: {
+        Args: { p_res: string }
+        Returns: {
+          adults: number
+          arrival_date: string
+          children: number
+          created_at: string
+          departure_date: string
+          id: string
+          move_reason: string | null
+          moved_at: string | null
+          nightly_rate_ttc: number
+          occupant_name: string | null
+          reservation_id: string
+          room_id: string | null
+          room_type_id: string
+          vat_rate: number
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "reservation_rooms"
+          isOneToOne: false
+          isSetofReturn: true
+        }
       }
       day_close_checks: {
         Args: { p_date: string; p_est?: string }
@@ -7560,6 +8188,8 @@ export type Database = {
         }
         Returns: undefined
       }
+      delete_folio: { Args: { p_id: string }; Returns: undefined }
+      discard_draft_invoice: { Args: { p_invoice: string }; Returns: undefined }
       duplicate_reservation: {
         Args: { p_arrival?: string; p_departure?: string; p_id: string }
         Returns: string
@@ -7628,6 +8258,15 @@ export type Database = {
           user_id: string
         }[]
       }
+      move_account_lines: {
+        Args: {
+          p_folio?: string
+          p_lines: Json
+          p_res: string
+          p_target?: string
+        }
+        Returns: number
+      }
       my_permissions: { Args: Record<PropertyKey, never>; Returns: string[] }
       my_profile_active: { Args: Record<PropertyKey, never>; Returns: boolean }
       my_reference_price: {
@@ -7663,6 +8302,10 @@ export type Database = {
         }[]
       }
       purge_audit_logs: { Args: { p_before: string }; Returns: number }
+      rate_board: {
+        Args: { p_from: string; p_room_type: string; p_to: string }
+        Returns: Json
+      }
       rate_calendar: {
         Args: { p_from: string; p_to: string }
         Returns: {
@@ -7702,12 +8345,6 @@ export type Database = {
       recompute_invoice: { Args: { p_inv: string }; Returns: undefined }
       recompute_quote: { Args: { p_quote: string }; Returns: undefined }
       record_channel_check: { Args: { p_channel: string }; Returns: undefined }
-      confirm_channel_rates: { Args: { p_channel: string; p_from: string; p_room_type: string; p_to: string }; Returns: number }
-      rate_board: { Args: { p_from: string; p_room_type: string; p_to: string }; Returns: Json }
-      set_channel_rate_plan: { Args: { p_channel: string; p_plan: string }; Returns: undefined }
-      create_quote_link: { Args: { p_quote: string }; Returns: string }
-      create_quote_from_template: { Args: { p_event: string; p_template: string; p_guests?: number }; Returns: string }
-      save_quote_template: { Args: { p: Json }; Returns: string }
       record_invoice_send: {
         Args: {
           p_channel: string
@@ -7727,10 +8364,15 @@ export type Database = {
         Returns: undefined
       }
       refresh_benchmark: { Args: Record<PropertyKey, never>; Returns: number }
+      release_invoiced_lines: {
+        Args: { p_invoice: string }
+        Returns: undefined
+      }
       reopen_day: {
         Args: { p_date: string; p_reason: string }
         Returns: undefined
       }
+      reservation_account: { Args: { p_res: string }; Returns: Json }
       reservation_holds_inventory: {
         Args: { s: Database["public"]["Enums"]["reservation_status"] }
         Returns: boolean
@@ -7780,6 +8422,11 @@ export type Database = {
       }
       run_automations_now: { Args: Record<PropertyKey, never>; Returns: Json }
       run_daily_automations: { Args: { p_est: string }; Returns: Json }
+      save_folio: {
+        Args: { p_id: string; p_name: string; p_payer: Json; p_res: string }
+        Returns: string
+      }
+      save_quote_template: { Args: { p: Json }; Returns: string }
       save_reservation: { Args: { p: Json }; Returns: string }
       set_channel_off_sale: {
         Args: {
@@ -7788,6 +8435,10 @@ export type Database = {
           p_off: boolean
           p_to: string
         }
+        Returns: undefined
+      }
+      set_channel_rate_plan: {
+        Args: { p_channel: string; p_plan: string }
         Returns: undefined
       }
       set_room_status: {
@@ -7799,10 +8450,15 @@ export type Database = {
         }
         Returns: undefined
       }
+      split_charge: {
+        Args: { p_id: string; p_parts: number }
+        Returns: undefined
+      }
       spread_budget: {
         Args: { p_budget: string; p_weights?: number[] }
         Returns: undefined
       }
+      submit_lead: { Args: { p: Json; p_ip_hash: string }; Returns: Json }
       supplier_invoice_duplicates: {
         Args: { p_id: string }
         Returns: {
@@ -8175,4 +8831,3 @@ export const Constants = {
     },
   },
 } as const
-

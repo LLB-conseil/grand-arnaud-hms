@@ -6,7 +6,7 @@ import { useAuth } from '../lib/auth'
 import { must, useData } from '../lib/useData'
 import { addDays, fmtDate, fmtDayLong, fmtEur, fmtPct, todayISO } from '../lib/format'
 import { HK_STATUS, RESERVATION_STATUS } from '../lib/labels'
-import { guestName, roomLabel } from '../lib/refdata'
+import { byDate, guestName, roomLabel } from '../lib/refdata'
 import { Badge, Button, Card, Empty, ErrorBox, Loading, PageHeader, Stat } from '../components/ui'
 import ReservationForm from '../components/ReservationForm'
 import HomeTodo from '../components/HomeTodo'
@@ -38,6 +38,12 @@ export default function Dashboard() {
     setActing(null)
     if (error) setActErr(humanError(error)); else void d.reload()
   }
+  async function roomMoved(id: string) {
+    setActErr(null); setActing(id)
+    const { error } = await supabase.rpc('confirm_room_move', { p_rr: id })
+    setActing(null)
+    if (error) setActErr(humanError(error)); else void d.reload()
+  }
   const navigate = useNavigate()
   const [period, setPeriod] = useState<Period>('jour')
   const [openId, setOpenId] = useState<string | null>(null)
@@ -50,10 +56,10 @@ export default function Dashboard() {
     const rooms = must(await supabase.from('rooms').select('id, name, number, sellable').eq('active', true).order('sort_order'))
     const status = must(await supabase.from('room_status').select('room_id, hk_status, occupied'))
     const notifications = must(await supabase.from('notifications').select('id, kind, link_table, title, body, severity, created_at').is('read_at', null).order('created_at', { ascending: false }).limit(30))
-    if (!canRes) return { rooms, status, notifications, arrivals: [], departures: [], inHouse: 0, tonight: [], toConfirm: 0, cancelled: 0, unpaid: [], revenue: null, kpi: null }
+    if (!canRes) return { rooms, status, notifications, moves: [], arrivals: [], departures: [], inHouse: 0, tonight: [], toConfirm: 0, cancelled: 0, unpaid: [], revenue: null, kpi: null }
 
-    const sel = 'id, number, status, arrival_date, departure_date, eta, etd, adults, children, special_requests, guests(first_name, last_name), reservation_rooms(rooms(name, number))'
-    const [arrivals, departures, inHouse, tonight, toConfirm, cancelled, unpaid, revenue, kpi] = await Promise.all([
+    const sel = 'id, number, status, arrival_date, departure_date, eta, etd, adults, children, special_requests, guests(first_name, last_name), reservation_rooms(arrival_date, room_id, rooms(name, number))'
+    const [arrivals, departures, inHouse, tonight, toConfirm, cancelled, unpaid, revenue, kpi, moving] = await Promise.all([
       supabase.from('reservations').select(sel).gte('arrival_date', from).lt('arrival_date', to).in('status', ['option', 'confirmee', 'en_sejour', 'demande']).order('arrival_date'),
       supabase.from('reservations').select(sel).gte('departure_date', from).lt('departure_date', to).in('status', ['confirmee', 'en_sejour', 'terminee']).order('departure_date'),
       supabase.from('reservations').select('id', { count: 'exact', head: true }).eq('status', 'en_sejour'),
@@ -67,11 +73,13 @@ export default function Dashboard() {
       establishment
         ? supabase.rpc('kpi_period', { p_establishment: establishment.id, p_from: from, p_to: addDays(to, -1) })
         : Promise.resolve({ data: null, error: null }),
+      supabase.from('reservation_rooms').select('id, arrival_date, move_reason, room_id, rooms(name, number), reservations!inner(id, status, arrival_date, departure_date, guests(first_name, last_name), reservation_rooms(departure_date, rooms(name, number)))')
+        .is('moved_at', null).lt('arrival_date', to).gte('departure_date', today).in('reservations.status', ['confirmee', 'en_sejour']).order('arrival_date'),
     ])
     const rev = must(revenue)
     return {
       rooms, status, notifications,
-      arrivals: must(arrivals), departures: must(departures), inHouse: inHouse.count ?? 0,
+      moves: must(moving).filter((m) => m.arrival_date > m.reservations.arrival_date), arrivals: must(arrivals), departures: must(departures), inHouse: inHouse.count ?? 0,
       tonight: must(tonight), toConfirm: toConfirm.count ?? 0, cancelled: cancelled.count ?? 0,
       unpaid: (unpaid.data ?? []) as { reservation_id: string | null; number: string | null; deposit_missing: number | null }[],
       revenue: { ht: rev.reduce((s, r) => s + Number(r.revenue_ht ?? 0), 0), ttc: rev.reduce((s, r) => s + Number(r.revenue_ttc ?? 0), 0) },
@@ -115,14 +123,14 @@ export default function Dashboard() {
                         <button className="flex min-w-0 flex-1 items-center justify-between gap-2 py-2 text-left hover:text-or-dark" onClick={() => setOpenId(r.id)}>
                           <span>
                             <span className="font-medium">{guestName(r.guests)}</span>
-                            <span className="text-nuit/55"> · {r.reservation_rooms?.[0]?.rooms ? roomLabel(r.reservation_rooms[0].rooms) : 'suite non attribuée'}</span>
+                            <span className="text-nuit/55"> · {roomLabel(byDate(r.reservation_rooms)[0]?.rooms) === '—' ? 'suite non attribuée' : roomLabel(byDate(r.reservation_rooms)[0].rooms)}</span>
                             {period !== 'jour' && <span className="text-nuit/55"> · {fmtDate(r.arrival_date)}</span>}
                             {r.eta && <span className="text-nuit/55"> · vers {r.eta.slice(0, 5)}</span>}
                             {r.special_requests && <span className="block text-xs text-amber-700">{r.special_requests}</span>}
                           </span>
                           <Badge className={RESERVATION_STATUS[r.status].badge}>{RESERVATION_STATUS[r.status].label}</Badge>
                         </button>
-                        {canWrite && ['confirmee', 'option'].includes(r.status) && r.arrival_date <= today && r.reservation_rooms?.[0]?.rooms && (
+                        {canWrite && ['confirmee', 'option'].includes(r.status) && r.arrival_date <= today && byDate(r.reservation_rooms)[0]?.rooms && (
                           <Button variant="secondary" busy={acting === r.id} onClick={() => void move(r.id, 'en_sejour', guestName(r.guests))}>Check-in</Button>
                         )}
                       </li>
@@ -140,7 +148,7 @@ export default function Dashboard() {
                         <button className="flex min-w-0 flex-1 items-center justify-between gap-2 py-2 text-left hover:text-or-dark" onClick={() => setOpenId(r.id)}>
                           <span>
                             <span className="font-medium">{guestName(r.guests)}</span>
-                            <span className="text-nuit/55"> · {r.reservation_rooms?.[0]?.rooms ? roomLabel(r.reservation_rooms[0].rooms) : '—'}</span>
+                            <span className="text-nuit/55"> · {roomLabel(byDate(r.reservation_rooms).slice(-1)[0]?.rooms)}</span>
                             {r.etd && <span className="text-nuit/55"> · vers {r.etd.slice(0, 5)}</span>}
                           </span>
                           <Badge className={RESERVATION_STATUS[r.status].badge}>{RESERVATION_STATUS[r.status].label}</Badge>
@@ -155,6 +163,26 @@ export default function Dashboard() {
               </Card>
             )}
           </div>
+          {x.moves.length > 0 && (
+            <Card title={`Changements de chambre ${periodLabel} (${x.moves.length})`}>
+              <ul className="divide-y divide-beige-200 text-sm">
+                {x.moves.map((m) => {
+                  const st = x.status.find((y) => y.room_id === m.room_id)?.hk_status
+                  const old = m.reservations.reservation_rooms.find((y) => y.departure_date === m.arrival_date)
+                  return (
+                    <li key={m.id} className="flex items-center gap-2">
+                      <button className="min-w-0 flex-1 py-2 text-left hover:text-or-dark" onClick={() => setOpenId(m.reservations.id)}>
+                        <span className="font-medium">{guestName(m.reservations.guests)}</span>
+                        <span className="text-nuit/55"> · {roomLabel(old?.rooms)} → {roomLabel(m.rooms)}{m.arrival_date !== today ? ` · ${fmtDate(m.arrival_date)}` : ''}{m.move_reason ? ` · ${m.move_reason}` : ''}</span>
+                        {st && m.arrival_date <= today && <span className={`ml-2 inline-block rounded border px-1.5 text-[11px] ${HK_STATUS[st].cls}`}>{HK_STATUS[st].label}</span>}
+                      </button>
+                      {canWrite && m.reservations.status === 'en_sejour' && m.arrival_date <= today && <Button variant="secondary" busy={acting === m.id} onClick={() => void roomMoved(m.id)}>C'est fait</Button>}
+                    </li>
+                  )
+                })}
+              </ul>
+            </Card>
+          )}
           <HomeTodo />
           {canRes && (
             <section aria-label="Chiffres" className="space-y-3">

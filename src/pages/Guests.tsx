@@ -7,7 +7,7 @@ import { humanError } from '../lib/errors'
 import { must, useData } from '../lib/useData'
 import { fmtDate, fmtEur } from '../lib/format'
 import { RESERVATION_STATUS } from '../lib/labels'
-import { guestName } from '../lib/refdata'
+import { guestName, stayAmount, stayRooms } from '../lib/refdata'
 import { INVOICE_KIND, INVOICE_PAY_STATUS } from '../lib/events'
 import { Badge, Button, Card, Empty, ErrorBox, Field, Loading, Modal, PageHeader } from '../components/ui'
 import ReservationForm from '../components/ReservationForm'
@@ -33,7 +33,7 @@ export default function Guests() {
     if (!selected) return null
     const [g, res, prefs, notes, inter, inv, pay] = await Promise.all([
       supabase.from('guests').select('*').eq('id', selected).single(),
-      supabase.from('reservations').select('id, number, status, arrival_date, departure_date, nights, reservation_rooms(nightly_rate_ttc, rooms(name, number))').eq('guest_id', selected).order('arrival_date', { ascending: false }),
+      supabase.from('reservations').select('id, number, status, arrival_date, departure_date, nights, reservation_rooms(arrival_date, departure_date, nightly_rate_ttc, rooms(name, number))').eq('guest_id', selected).order('arrival_date', { ascending: false }),
       supabase.from('guest_preferences').select('*').eq('guest_id', selected).order('created_at'),
       can('guests.sensitive') ? supabase.from('guest_internal_notes').select('*').eq('guest_id', selected).order('created_at', { ascending: false }) : Promise.resolve({ data: [], error: null }),
       supabase.from('interactions').select('*').eq('guest_id', selected).order('occurred_at', { ascending: false }).limit(30),
@@ -108,8 +108,8 @@ export default function Guests() {
                     {x.reservations.map((r) => (
                       <li key={r.id}>
                         <button className="flex w-full justify-between py-2 text-left hover:text-or-dark" onClick={() => setResId(r.id)}>
-                          <span>{r.number} · {fmtDate(r.arrival_date)} → {fmtDate(r.departure_date)} · {r.reservation_rooms?.[0]?.rooms?.name ?? '—'}
-                            <span className="text-nuit/50"> · {fmtEur(Number(r.reservation_rooms?.[0]?.nightly_rate_ttc ?? 0) * (r.nights ?? 0))}</span></span>
+                          <span>{r.number} · {fmtDate(r.arrival_date)} → {fmtDate(r.departure_date)} · {stayRooms(r.reservation_rooms) || '—'}
+                            <span className="text-nuit/50"> · {fmtEur(stayAmount(r.reservation_rooms))}</span></span>
                           <Badge className={RESERVATION_STATUS[r.status].badge}>{RESERVATION_STATUS[r.status].label}</Badge>
                         </button>
                       </li>
