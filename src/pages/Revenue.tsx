@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Check, ChevronLeft, ChevronRight, RefreshCw, X } from 'lucide-react'
 import { supabase, type Tables, type Views } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
@@ -17,8 +18,11 @@ type Tab = 'tableau' | 'tarifs' | 'calendrier' | 'recos' | 'concurrents' | 'gril
 
 export default function Revenue() {
   const { can } = useAuth()
-  const [tab, setTab] = useState<Tab>('tableau')
-  const tabs: [Tab, string][] = [['tableau', 'Tableau de bord'], ['tarifs', 'Calendrier tarifaire'], ['calendrier', 'Occupation'], ['recos', 'Recommandations'], ['concurrents', 'Concurrents'], ['grille', 'Saisie des prix'], ['cal', 'Revues tarifaires'], ['parametres', 'Paramètres']]
+  const [params] = useSearchParams()
+  const asked = params.get('onglet')
+  const [tab, setTab] = useState<Tab>(asked === 'grille' ? 'grille' : 'tableau')
+  useEffect(() => { if (asked === 'grille') setTab('grille') }, [asked])
+  const tabs: [Tab, string][] = [['tableau', 'Tableau de bord'], ['tarifs', 'Calendrier tarifaire'], ['calendrier', 'Occupation'], ['recos', 'Recommandations'], ['concurrents', 'Concurrents'], ['grille', 'Tarifs et disponibilités'], ['cal', 'Revues tarifaires'], ['parametres', 'Paramètres']]
   return (
     <>
       <PageHeader title="Revenue Management" subtitle="Aide à la décision : le logiciel propose, vous décidez. Aucun prix n'est envoyé aux plateformes." />

@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { supabase } from './supabase'
 import { must, useData } from './useData'
 
@@ -11,17 +12,26 @@ export interface ChannelCheck {
 }
 export interface ChannelBoard {
   reception: { color: LightColor; pending: number; rejected: number; late: number; stale: number }
-  envoi: { color: LightColor; to_close: number; to_open: number }
+  envoi: { color: LightColor; to_close: number; to_open: number; to_price?: number }
   actions: ChannelAction[]
   checks: ChannelCheck[]
 }
 
 /** Voyants et actions des canaux de vente, recalculés dès qu'une chambre ou un message change. */
 export function useChannelBoard() {
-  return useData<ChannelBoard>(
+  const d = useData<ChannelBoard>(
     async () => must(await supabase.rpc('channel_board')) as unknown as ChannelBoard, [],
     ['room_allocations', 'channel_messages', 'channel_night_status', 'channel_checks'])
+  // Prix modifiés ou reportés dans cet onglet : un seul rafraîchissement, même pour des centaines de nuits
+  useEffect(() => {
+    const f = () => void d.reload()
+    window.addEventListener(RATES_CHANGED, f)
+    return () => window.removeEventListener(RATES_CHANGED, f)
+  }, [d.reload])
+  return d
 }
+
+export const RATES_CHANGED = 'gah:tarifs'
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`
 
@@ -38,6 +48,7 @@ export function envoiText(e: ChannelBoard['envoi']): string {
   const parts = [
     e.to_close > 0 && plural(e.to_close, 'période à fermer', 'périodes à fermer'),
     e.to_open > 0 && plural(e.to_open, 'période à rouvrir', 'périodes à rouvrir'),
+    (e.to_price ?? 0) > 0 && plural(e.to_price!, 'prix à reporter', 'prix à reporter'),
   ].filter(Boolean)
-  return parts.length ? parts.join(', ') : 'Dates à jour sur les sites'
+  return parts.length ? parts.join(', ') : 'Dates et prix à jour sur les sites'
 }

@@ -7670,6 +7670,9 @@ export type Database = {
       recompute_invoice: { Args: { p_inv: string }; Returns: undefined }
       recompute_quote: { Args: { p_quote: string }; Returns: undefined }
       record_channel_check: { Args: { p_channel: string }; Returns: undefined }
+      confirm_channel_rates: { Args: { p_channel: string; p_from: string; p_room_type: string; p_to: string }; Returns: number }
+      rate_board: { Args: { p_from: string; p_room_type: string; p_to: string }; Returns: Json }
+      set_channel_rate_plan: { Args: { p_channel: string; p_plan: string }; Returns: undefined }
       record_invoice_send: {
         Args: {
           p_channel: string
