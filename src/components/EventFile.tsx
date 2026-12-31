@@ -12,6 +12,7 @@ import {
 } from '../lib/events'
 import { Badge, Button, Empty, ErrorBox, Field, Loading, Modal } from './ui'
 import QuoteEditor from './QuoteEditor'
+import { confirmIssue } from '../lib/invoiceDownload'
 
 type Tab = 'general' | 'espaces' | 'prestations' | 'devis' | 'marge' | 'taches' | 'prestataires' | 'fiche'
 type EStatus = Enums<'event_status'>
@@ -400,7 +401,7 @@ function MoneyTab({ e, onOpenQuote, onChanged }: { e: Ev; onOpenQuote: (id: stri
                     <span>{INVOICE_KIND[i.kind]} · {i.number ?? 'brouillon'} · {fmtEur(i.total_ttc)} TTC{i.issue_date ? ` · émise le ${fmtDate(i.issue_date)}` : ''}</span>
                     <span className="flex gap-1">
                       {i.status === 'brouillon' && can('billing.issue') && <Button variant="gold" busy={busy}
-                        onClick={() => { if (confirm('Émettre la facture ? Elle recevra son numéro définitif et ne pourra plus être modifiée.')) void run(supabase.rpc('issue_invoice', { p_invoice: i.id })) }}>Émettre</Button>}
+                        onClick={() => void confirmIssue(i.id).then((ok) => { if (ok) void run(supabase.rpc('issue_invoice', { p_invoice: i.id })) })}>Émettre</Button>}
                       <a href={`/imprimer/facture/${i.id}`} target="_blank" rel="noreferrer"><Button variant="ghost"><Printer size={14} /></Button></a>
                     </span>
                   </li>

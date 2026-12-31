@@ -18,7 +18,7 @@ export const GROUPS: NavGroup[] = [
     item('/reservations', 'Réservations', 'reservations.read'), item('/clients', 'Clients', 'guests.read'),
     item('/canaux', 'Canaux de vente', 'reservations.read'), item('/cloture', 'Clôture du jour', 'billing.read')] },
   { key: 'commercial', label: 'Commercial', icon: Contact, items: [
-    item('/crm', 'Demandes et contacts', 'crm.read'), item('/mariages', 'Mariages', 'events.read'), item('/seminaires', 'Séminaires', 'events.read'),
+    item('/crm', 'Demandes et contacts', 'crm.read'), item('/societes', 'Sociétés', 'crm.read', ['billing.read', 'guests.read']), item('/mariages', 'Mariages', 'events.read'), item('/seminaires', 'Séminaires', 'events.read'),
     item('/devis', 'Devis', 'quotes.read'), item('/fiches-fonction', 'Fiches de fonction', 'function_sheets.read'), item('/rooming-lists', 'Rooming lists', 'reservations.read')] },
   { key: 'tarifs', label: 'Tarifs', icon: Euro, items: [item('/revenue', 'Tarifs et prévisions', 'revenue.read')] },
   { key: 'finance', label: 'Finance', icon: BarChart3, items: [

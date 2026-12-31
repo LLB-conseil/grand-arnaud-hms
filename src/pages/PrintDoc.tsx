@@ -6,6 +6,7 @@ import { must, useData } from '../lib/useData'
 import { fmtDate, fmtEur } from '../lib/format'
 import { INVOICE_KIND, SPACE_USAGE, contactName, fmtDateTime } from '../lib/events'
 import { guestName } from '../lib/refdata'
+import { LEGAL_NOTES } from '../lib/invoiceFile'
 import { ErrorBox, Loading } from '../components/ui'
 import { ReportView, type DayReport } from './DayClose'
 
@@ -229,8 +230,10 @@ function InvoiceBody({ inv, items, seller }: { inv: Tables<'invoices'> & { guest
       <Totals ht={Number(inv.total_ht)} vat={Number(inv.total_vat)} ttc={Number(inv.total_ttc)} breakdown={inv.vat_breakdown as { rate: number; base_ht: number; vat: number }[] | null} />
       <Terms title="Conditions de règlement" text={inv.payment_terms} />
       <footer className="mt-8 border-t border-beige-200 pt-3 text-[10.5px] text-nuit/65">
+        {inv.company_id && inv.kind !== 'avoir' && <p>{[LEGAL_NOTES.PMD, LEGAL_NOTES.PMT, LEGAL_NOTES.AAB].join(' ')}</p>}
+        <p>Catégorie de l'opération : prestation de services.{(inv.seller_snapshot as { debits?: boolean } | null)?.debits ? " Option pour le paiement de la taxe d'après les débits." : ''}</p>
         {seller.mentions ? <p className="whitespace-pre-line">{seller.mentions}</p>
-          : <p className="no-print rounded bg-amber-50 p-2 text-amber-800">Mentions légales non renseignées (forme juridique, capital, RCS, pénalités de retard, indemnité forfaitaire de 40 € pour les clients professionnels…) : complétez-les dans Paramètres › Établissement.</p>}
+          : <p className="no-print rounded bg-amber-50 p-2 text-amber-800">Mentions légales non renseignées (forme juridique, capital, siège social, RCS) : complétez-les dans Paramètres › Établissement.</p>}
         {(!seller.siret || !seller.tva) && <p className="no-print mt-1 rounded bg-amber-50 p-2 text-amber-800">SIRET et/ou numéro de TVA de l'établissement manquants : à renseigner dans Paramètres avant d'émettre des factures.</p>}
       </footer>
     </>

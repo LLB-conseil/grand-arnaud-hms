@@ -23,6 +23,7 @@ begin
   raise exception 'ÉCHEC % : l''opération aurait dû être refusée', p_label;
 end $$;
 
+update public.establishments set legal_name = 'GRAND ARNAUD', siret = '94914472900025', vat_number = 'FR72949144729';
 create or replace function pg_temp.as_user(p_uid uuid) returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', coalesce(p_uid::text, ''), false);
@@ -933,6 +934,37 @@ insert into public.event_services (event_id, label, quantity, unit_price_ht, vat
 select pg_temp.ok((select string_agg(nature::text, ',' order by nature::text) = 'privatisation,restauration' from public.event_services where event_id = (select ev from ns)), 'Nature : reprise du devis du dossier');
 select pg_temp.ok(pg_temp.na('restauration', 'option') - (select r from n0) = 800 and pg_temp.na('seminaires', 'option') - (select s from n0) = 3000, 'Nature : prestations réparties de la même façon, sans double compte');
 reset role;
+-- Facture électronique
+select pg_temp.ok(public.valid_siret('94914472900025') and public.valid_siret('949144729') and not public.valid_siret('94914472900026') and not public.valid_siret('123') and public.fr_vat('949144729') = 'FR72949144729' and public.fr_vat('898544408') = 'FR35898544408', 'SIRET : clé de contrôle et numéro de TVA');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+create temp table fe as select (select id from public.establishments limit 1) est, null::uuid co, null::uuid inv, null::uuid b2c;
+select pg_temp.fails($$insert into public.companies (establishment_id, name, siret) select est, 'Fausse', '12345678901234' from fe$$, 'pas valide', 'SIRET : faux numéro refusé');
+with c as (insert into public.companies (establishment_id, name, siret, vat_number) select est, 'Electronique SA', '898 544 408 00013', 'fr 35 898 544 408' from fe returning id) update fe set co = (select id from c);
+select pg_temp.ok((select siret = '89854440800013' and vat_number = 'FR35898544408' and country = 'FR' from public.companies, fe where id = co), 'Société : numéros nettoyés');
+with i as (insert into public.invoices (establishment_id, kind, activity, company_id) select est, 'facture', 'seminaire', co from fe returning id) update fe set inv = (select id from i);
+insert into public.invoice_items (invoice_id, label, nature, quantity, unit_price_ht, vat_rate) select inv, 'Séminaire', 'location_espace', 1, 1000, 20 from fe;
+select pg_temp.ok((select public.invoice_missing(inv) = array['l''adresse de la société'] from fe), 'Facture : données manquantes signalées');
+select pg_temp.fails($$select public.set_einvoice_status(inv, 'deposee') from fe$$, 'émise', 'Facture : un brouillon ne se dépose pas');
+update public.companies set address_line = '1 rue du Test', postal_code = '33000', city = 'Bordeaux' where id = (select co from fe);
+select public.issue_invoice(inv) from fe;
+select pg_temp.ok((select public.invoice_missing(inv) = '{}' from fe) and (select customer_snapshot->>'type' = 'societe' and customer_snapshot->>'siret' = '89854440800013' and seller_snapshot->>'siret' = '94914472900025' and (seller_snapshot->>'debits') = 'false' from public.invoices, fe where id = inv), 'Facture : identités figées à l''émission');
+select public.set_einvoice_status(inv, 'deposee', 'Plateforme test', 'R1') from fe;
+select pg_temp.ok((select einvoice_status = 'deposee' and einvoice_platform = 'Plateforme test' from public.invoices, fe where id = inv), 'Facture : dépôt suivi');
+create temp table er0 as select coalesce(sum((v->>'ht')::numeric), 0) ht from jsonb_array_elements(public.ereporting(current_date, current_date)->'ventes') v;
+with i as (insert into public.invoices (establishment_id, kind, activity, guest_id) select est, 'facture', 'hebergement', (select id from public.guests limit 1) from fe returning id) update fe set b2c = (select id from i);
+insert into public.invoice_items (invoice_id, label, nature, quantity, unit_price_ht, vat_rate) select b2c, 'Nuit', 'hebergement', 1, 200, 10 from fe;
+select public.issue_invoice(b2c) from fe;
+select pg_temp.ok((select coalesce(sum((v->>'ht')::numeric), 0) - (select ht from er0) = 200 from jsonb_array_elements(public.ereporting(current_date, current_date)->'ventes') v), 'Relevé : ventes aux particuliers, sans les factures de sociétés');
+select pg_temp.fails($$select public.set_einvoice_status(b2c, 'deposee') from fe$$, 'particulier', 'Facture : particulier hors plateforme');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a3');
+select pg_temp.fails($$select public.ereporting(current_date, current_date)$$, 'Droit', 'Relevé : ménage sans accès');
+reset role;
+update public.establishments set siret = null;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+create temp table fx as select id from public.invoices where status = 'brouillon' and kind = 'facture' and exists (select 1 from public.invoice_items x where x.invoice_id = invoices.id) limit 1;
+select case when exists (select 1 from fx) then pg_temp.fails($$select public.issue_invoice(id) from fx$$, 'SIRET du château', 'Facture : pas d''émission sans SIRET du château') end;
+reset role;
+update public.establishments set siret = '94914472900025';
 -- Formulaire du site
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
 select pg_temp.fails($$select public.submit_lead('{}'::jsonb, 'x')$$, 'permission', 'Formulaire : réservé au serveur');

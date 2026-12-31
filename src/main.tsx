@@ -22,6 +22,7 @@ import ComingSoon from './pages/ComingSoon'
 import MfaSettings, { MfaChallenge } from './pages/Mfa'
 import SetPassword from './pages/SetPassword'
 import Crm from './pages/Crm'
+import Companies from './pages/Companies'
 import Events from './pages/Events'
 import { Invoices, Quotes } from './pages/QuotesInvoices'
 import SpacesPlanning from './pages/SpacesPlanning'
@@ -67,6 +68,7 @@ function AppRoutes() {
     '/crm': <Crm />,
     '/mariages': <Events activity="mariage" />,
     '/seminaires': <Events activity="seminaire" />,
+    '/societes': <Companies />,
     '/devis': <Quotes />,
     '/factures': <Invoices />,
     '/planning-salles': <SpacesPlanning />,

@@ -3,6 +3,7 @@ import { supabase, type Enums, type Tables } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { resetAiCache } from '../lib/ai'
 import { humanError } from '../lib/errors'
+import { validSiret } from '../lib/companies'
 import { must, useData } from '../lib/useData'
 import QuoteTemplates from '../components/QuoteTemplates'
 import { Badge, Button, Card, ErrorBox, Field, Loading, Modal, PageHeader } from '../components/ui'
@@ -165,14 +166,16 @@ function EstablishmentSettings() {
   ]
   const [f, setF] = useState<Record<string, string>>(() =>
     Object.fromEntries([...fields.map(([k]) => [k, String(establishment?.[k] ?? '')]), ['invoice_legal_mentions', establishment?.invoice_legal_mentions ?? '']]))
+  const [debits, setDebits] = useState(!!establishment?.vat_on_debits)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   async function save() {
     if (!establishment) return
+    if (f.siret.trim() && !validSiret(f.siret)) { setMsg({ ok: false, text: "Ce SIRET n'est pas valide : vérifiez les 14 chiffres." }); return }
     setBusy(true); setMsg(null)
     const row = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.trim() || null]))
-    const { error } = await supabase.from('establishments').update({ ...row, name: f.name.trim() || establishment.name }).eq('id', establishment.id)
+    const { error } = await supabase.from('establishments').update({ ...row, name: f.name.trim() || establishment.name, siret: f.siret.replace(/\D/g, '') || null, vat_number: f.vat_number.replace(/\s/g, '').toUpperCase() || null, vat_on_debits: debits }).eq('id', establishment.id)
     setBusy(false)
     if (error) setMsg({ ok: false, text: humanError(error) }); else { setMsg({ ok: true, text: 'Enregistré.' }); void refresh() }
   }
@@ -183,10 +186,11 @@ function EstablishmentSettings() {
       <div className="grid gap-3 sm:grid-cols-2">
         {fields.map(([k, l]) => <Field key={k} label={l}><input className="input" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></Field>)}
         <div className="sm:col-span-2">
-          <Field label="Mentions légales imprimées sur les factures" hint="Forme juridique, capital, RCS, pénalités de retard, indemnité forfaitaire de recouvrement…">
+          <Field label="Mentions légales imprimées sur les factures" hint="Forme juridique, capital, siège social, RCS. Les pénalités de retard et l'indemnité de 40 € s'ajoutent toutes seules pour les sociétés.">
             <textarea className="input min-h-[100px]" value={f.invoice_legal_mentions} onChange={(e) => setF({ ...f, invoice_legal_mentions: e.target.value })} />
           </Field>
         </div>
+        <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" className="mt-0.5" checked={debits} onChange={(e) => setDebits(e.target.checked)} /> <span>Le château a opté pour la TVA d'après les débits <span className="text-nuit/55">(à demander au comptable ; la mention devient alors obligatoire sur les factures)</span></span></label>
       </div>
       <div className="mt-4 flex items-center gap-3">
         <Button busy={busy} onClick={() => void save()}>Enregistrer</Button>
